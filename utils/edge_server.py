@@ -27,7 +27,7 @@ class EdgeServer:
 
         for d in self.devices:
             for label, count in d.data_class_dist.items():
-                data_class_dist[label] += data_class_dist.gets(label, 0) + count
+                data_class_dist[label] = data_class_dist.gets(label, 0) + count
         
         return data_class_dist
 
