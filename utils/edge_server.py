@@ -10,14 +10,12 @@ class EdgeServer:
         self.devices.append(device)
 
     def delete_device(self, device_id):
-        for i, d in enumerate(self.devices):
-            if d.id == device_id:
-                del self.devices[i]
-                print("Success")
-                return
-        print("Device does not exist!")
-        return
-
+        try:
+            device = next(d for d in self.devices if d.id == device_id)
+            self.devices.remove(device)
+            return True
+        except StopIteration:
+            return False
 
     def get_total_data_quantity(self): # get the total data quantity
         return sum(d.data_quantity for d in self.devices)
