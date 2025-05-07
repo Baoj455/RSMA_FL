@@ -1,7 +1,7 @@
 class Device:
     def __init__(self, device_id, association_map, data_idxs, dataset, drop_rate, drop_mask):
         self.id = device_id
-        self.channel_gain = self.compute_channel_gain(association_map)
+        self.channel_gain = association_map['channel_gains']
         self.data_idxs = data_idxs
         self.data_quantity = len(data_idxs)
         self.dataset = dataset
@@ -28,6 +28,3 @@ class Device:
             dist_list[label] = count
             
         return dist_list
-    
-    def compute_channel_gain(self, association_map):
-        return

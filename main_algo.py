@@ -6,7 +6,7 @@ from models.model_dataset_selection import Model_Dataset
 args = args_parser()
 
 
-association_map = initialize_system(args.num_users, args.num_cells, args.cell_radius)
+association_map = initialize_system(args.num_users, args.num_cells, args.cell_radius, args.num_antennas)
 print("System Initialize Success!")
 
 edge_servers = initialize_edge_servers(args.num_cells)

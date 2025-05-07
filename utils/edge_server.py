@@ -1,4 +1,4 @@
-from device import Device
+from utils.device import Device
 
 
 class EdgeServer:

@@ -1,8 +1,16 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import pprint
+import math
 
 def init_multi_cell_system(num_devices, num_edge_servers, area_size=1000, cell_radius=300):
+    if num_devices <= 0 or num_edge_servers <= 0:
+        raise ValueError("Number of devices and edge servers must be positive")
+    if area_size <= 0 or cell_radius <= 0:
+        raise ValueError("Area size and cell radius must be positive")
+    if cell_radius > area_size:
+        raise ValueError("Cell radius cannot be larger than area size")
+
     edge_positions = []
     cell_size = int(np.ceil(np.sqrt(num_edge_servers)))
     step = area_size // cell_size
@@ -32,8 +40,8 @@ def init_multi_cell_system(num_devices, num_edge_servers, area_size=1000, cell_r
 
     return device_positions, edge_positions, distances
 
-def get_device_edge_coverage_map(device_positions, distances, cell_radius):
-    coverage_info = []
+def get_device_edge_association_map(device_positions, distances, cell_radius):
+    association_map = []
 
     for dev_id, (dev_pos, dist_list) in enumerate(zip(device_positions, distances)):
         connected_edges = []
@@ -43,37 +51,71 @@ def get_device_edge_coverage_map(device_positions, distances, cell_radius):
                 connected_edges.append(edge_id)
                 connected_distances.append(round(dist, 2))
 
-        coverage_info.append({
+        association_map.append({
             "device_id": dev_id,
             "connected_edge_server_ids": connected_edges,
             "distances": connected_distances
         })
 
-    return coverage_info
+    return association_map
 
+def compute_channel_gain(association_map, num_antennas):
+    channel_gains = []
 
-#===========================Visiualize Testing====================================
-# Run the initialization
-device_positions, edge_positions, distances = init_multi_cell_system(
-    num_devices=10, num_edge_servers=2, area_size=1000, cell_radius=300
-)
+    for info in association_map:
+        device_gains = []      
+        for j in range(len(info['connected_edge_server_ids'])):
+            # Shadowing per device-edge pair
+            shadowing = 10 ** (np.random.normal(0, 1) / 10)
+            # Path loss with correct parentheses
+            PL = 10 ** ((50 + 15 * math.log10(info['distances'][j])) / 10)
+            loss = PL * shadowing  # Total loss caused by path loss and shadowing
+            g_k = np.random.normal(0, 1, num_antennas) + 1j * np.random.normal(0, 1, num_antennas)  # Small-scale fading
+            h_k = g_k / loss  # Channel gain
+            device_gains.append(h_k)
+        channel_gains.append(device_gains)
+        info['channel_gains'] = device_gains
 
-# Get and print device-edge coverage map
-coverage_map = get_device_edge_coverage_map(device_positions, distances, cell_radius=300)
-pprint.pprint(coverage_map)
+    return association_map
 
-# Plot the system layout
-fig, ax = plt.subplots(figsize=(8, 8))
-ax.scatter(*device_positions.T, c='blue', label='Devices')
-ax.scatter(*edge_positions.T, c='red', marker='^', s=100, label='Edge Servers')
+if __name__ == '__main__':
+    # Test parameters
+    num_devices = 10
+    num_edge_servers = 2
+    area_size = 1000
+    cell_radius = 300
+    num_antennas = 4
 
-for (x, y) in edge_positions:
-    circle = plt.Circle((x, y), 300, color='red', alpha=0.1)
-    ax.add_patch(circle)
+    # Run the initialization
+    device_positions, edge_positions, distances = init_multi_cell_system(
+        num_devices=num_devices, 
+        num_edge_servers=num_edge_servers, 
+        area_size=area_size, 
+        cell_radius=cell_radius
+    )
 
-ax.set_xlim(0, 1000)
-ax.set_ylim(0, 1000)
-ax.set_title('Multi-Cell System with Coverage Verification')
-ax.legend()
-ax.grid(True)
-plt.show()
+    # Get and print device-edge association map
+    association_map = get_device_edge_association_map(device_positions, distances, cell_radius)
+    print("\nDevice-Edge Association Map:")
+    pprint.pprint(association_map)
+
+    # Compute channel gains
+    association_map_with_gains = compute_channel_gain(association_map, num_antennas)
+    print("\nChannel Gains for first device:")
+    pprint.pprint(association_map_with_gains[0]['channel_gains'])
+
+    # Plot the system layout
+    fig, ax = plt.subplots(figsize=(8, 8))
+    ax.scatter(*device_positions.T, c='blue', label='Devices')
+    ax.scatter(*edge_positions.T, c='red', marker='^', s=100, label='Edge Servers')
+
+    for (x, y) in edge_positions:
+        circle = plt.Circle((x, y), cell_radius, color='red', alpha=0.1)
+        ax.add_patch(circle)
+
+    ax.set_xlim(0, area_size)
+    ax.set_ylim(0, area_size)
+    ax.set_title('Multi-Cell System with Coverage Verification')
+    ax.legend()
+    ax.grid(True)
+    plt.show()

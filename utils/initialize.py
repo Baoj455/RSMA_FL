@@ -1,13 +1,14 @@
-from edge_server import EdgeServer
-from multi_cell import init_multi_cell_system, get_device_edge_coverage_map
-from device import Device
+from utils.edge_server import EdgeServer
+from utils.multi_cell import init_multi_cell_system, get_device_edge_association_map, compute_channel_gain
+from utils.device import Device
 import torch
+import numpy as np
 
 def initialize_edge_servers(num_edge_servers):
     return [EdgeServer(server_id = i) for i in range(num_edge_servers)]
 
 
-def initialize_system(num_devices, num_edge_servers, cell_radius):
+def initialize_system(num_devices, num_edge_servers, cell_radius, num_antennas):
     device_position, edge_server_position, distances = init_multi_cell_system(
                                                     num_devices = num_devices,
                                                     num_edge_servers = num_edge_servers,
@@ -15,14 +16,19 @@ def initialize_system(num_devices, num_edge_servers, cell_radius):
                                                     cell_radius = cell_radius)
 
 
-    association_map = get_device_edge_coverage_map(device_positions = device_position,
+    association_map = get_device_edge_association_map(device_positions = device_position,
                                                 distances = distances,
                                                 cell_radius = cell_radius)
     
-    return association_map # [{"device_id": dev_id, "connected_edge_server_ids": connected_edges, "distances": connected_distances},
-                            # {"device_id": dev_id, "connected_edge_server_ids": connected_edges, "distances": connected_distances},
-                            # ...]
 
+    association_map = compute_channel_gain(association_map = association_map,
+                                            num_antennas = num_antennas)
+
+    
+    return association_map # [{'device_id': 0, 'connected_edge_server_ids': [0], 'distances': [100.0], 'channel_gains': [0.0001]},
+                            # {'device_id': 1, 'connected_edge_server_ids': [0], 'distances': [100.0], 'channel_gains': [0.0001]},
+                            # ...]
+    
 def initialize_devices(num_devices, dict_dataset, dataset_train, association_map, model):
     devices = []
 
