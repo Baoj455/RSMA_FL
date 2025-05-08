@@ -8,6 +8,7 @@ class Device:
         self.data_class_dist = self.compute_class_dist(dataset)
         self.drop_rate = drop_rate
         self.drop_mask = drop_mask
+        self.selected = False
 
 
 

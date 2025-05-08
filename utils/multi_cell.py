@@ -78,6 +78,62 @@ def compute_channel_gain(association_map, num_antennas):
 
     return association_map
 
+def compute_spatial_correlation_table(association_map, num_cells):
+    """
+    Compute spatial correlation tables for each edge server
+    Args:
+        association_map: Map containing device associations and channel gains
+        num_antennas: Number of antennas at each edge server
+    Returns:
+        List of correlation tables, one per edge server
+    """
+    # Get number of edge servers by finding max edge server ID
+    
+    # Initialize correlation tables for each cell
+    correlation_tables = []
+    for i in range(num_cells):
+        # Get devices connected to this edge server
+        connected_devices = [info for info in association_map if i in info['connected_edge_server_ids']]
+        num_connected = len(connected_devices)
+        
+        # Create correlation table for this cell
+        corr_table = np.zeros((num_connected, num_connected))
+        
+        # Fill correlation table
+        for idx1, dev1 in enumerate(connected_devices):
+            for idx2, dev2 in enumerate(connected_devices):
+                # Get channel gains for this edge server
+                gain1_idx = dev1['connected_edge_server_ids'].index(i)
+                gain2_idx = dev2['connected_edge_server_ids'].index(i)
+                
+                gain1 = dev1['channel_gains'][gain1_idx]
+                gain2 = dev2['channel_gains'][gain2_idx]
+                
+                # Compute correlation
+                corr_table[idx1, idx2] = compute_spatial_correlation(gain1, gain2)
+                
+        correlation_tables.append(corr_table)
+        
+    return correlation_tables
+
+def compute_spatial_correlation(channel_gain_i, channel_gain_j):
+    """
+    Compute spatial correlation between two channel gains
+    Args:
+        channel_gain_i: Complex channel gain vector for device i
+        channel_gain_j: Complex channel gain vector for device j
+    Returns:
+        Spatial correlation value between 0 and 1
+    """
+    numerator = np.abs(np.dot(channel_gain_i.conj(), channel_gain_j))**2
+    denominator = np.linalg.norm(channel_gain_i) * np.linalg.norm(channel_gain_j)
+    
+    if denominator == 0:
+        return 0
+        
+    correlation = numerator / denominator
+    return correlation
+
 if __name__ == '__main__':
     # Test parameters
     num_devices = 10

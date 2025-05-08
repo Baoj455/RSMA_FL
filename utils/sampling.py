@@ -32,7 +32,8 @@ def mnist_noniid(dataset, num_users):
     idx_shard = [i for i in range(num_shards)]
     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
     idxs = np.arange(num_shards*num_imgs)
-    labels = dataset.train_labels.numpy()
+    # labels = dataset.train_labels.numpy()
+    labels = dataset.targets.numpy()
 
     # sort labels
     idxs_labels = np.vstack((idxs, labels))
@@ -57,7 +58,8 @@ def mnist_mix(dataset, num_users, num_cells):
     """
     num_items = len(dataset)//num_cells
     all_idxs = [i for i in range(len(dataset))]
-    labels = dataset.train_labels.numpy()
+    # labels = dataset.train_labels.numpy() 
+    labels = dataset.targets.numpy()
     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
     for i in range(num_cells):
         # partition $num_cells$ cell datasets 
