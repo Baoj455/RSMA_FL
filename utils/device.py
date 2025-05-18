@@ -1,31 +1,21 @@
 class Device:
-    def __init__(self, device_id, association_map, data_idxs, dataset, drop_rate, drop_mask):
+    def __init__(self, device_id, association_map, data_idxs, dataset, drop_rate, drop_mask, args):
         self.id = device_id
         self.channel_gain = association_map['channel_gains']
         self.data_idxs = data_idxs
         self.data_quantity = len(data_idxs)
         self.dataset = dataset
-        self.data_class_dist = self.compute_class_dist(dataset)
+        self.data_class_list = self.compute_class_list(dataset, args)
         self.drop_rate = drop_rate
         self.drop_mask = drop_mask
-        self.selected = False
+        self.selected = -1
 
-
-
-    def compute_class_dist(self, dataset):
+    def compute_class_list(self, dataset, args):
         # Initialize a list to store count of samples for each class
-        class_distribution = {}
+        class_distribution = [0] * args.num_classes
         
         # Count samples for each class
         for _, label in dataset:
-            if label not in class_distribution:
-                class_distribution[label] = 0
             class_distribution[label] += 1
             
-        # Convert dict to list where index represents class label
-        max_label = max(class_distribution.keys())
-        dist_list = [0] * (max_label + 1)
-        for label, count in class_distribution.items():
-            dist_list[label] = count
-            
-        return dist_list
+        return class_distribution

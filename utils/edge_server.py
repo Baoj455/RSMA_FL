@@ -1,10 +1,10 @@
 from utils.device import Device
 
-
 class EdgeServer:
-    def __init__(self, server_id):
+    def __init__(self, server_id, args):
         self.id = server_id
         self.devices = []
+        self.args = args
 
     def add_device(self, device: Device):
         self.devices.append(device)
@@ -20,12 +20,15 @@ class EdgeServer:
     def get_total_data_quantity(self): # get the total data quantity
         return sum(d.data_quantity for d in self.devices)
     
-    def get_data_class_dist(self): # get class distribution
-        data_class_dist = {}
+    def get_data_class_list(self, args): # get class distribution
+        # Initialize list based on device's data_class_list length        
+        
+        data_class_list = [0] * args.num_classes
 
         for d in self.devices:
-            for label, count in d.data_class_dist.items():
-                data_class_dist[label] = data_class_dist.gets(label, 0) + count
+            for label, count in enumerate(d.data_class_list):
+                data_class_list[label] += count
         
-        return data_class_dist
+        return data_class_list
 
+    

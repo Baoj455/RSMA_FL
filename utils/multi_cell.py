@@ -78,7 +78,7 @@ def compute_channel_gain(association_map, num_antennas):
 
     return association_map
 
-def compute_spatial_correlation_table(association_map, num_cells):
+def compute_spatial_correlation_table(association_map, num_devices, num_edge_servers):
     """
     Compute spatial correlation tables for each edge server
     Args:
@@ -91,23 +91,26 @@ def compute_spatial_correlation_table(association_map, num_cells):
     
     # Initialize correlation tables for each cell
     correlation_tables = []
-    for i in range(num_cells):
+    for i in range(num_edge_servers):
         # Get devices connected to this edge server
         connected_devices = [info for info in association_map if i in info['connected_edge_server_ids']]
         num_connected = len(connected_devices)
         
         # Create correlation table for this cell
-        corr_table = np.zeros((num_connected, num_connected))
+        corr_table = np.zeros((num_devices, num_devices))
         
         # Fill correlation table
-        for idx1, dev1 in enumerate(connected_devices):
-            for idx2, dev2 in enumerate(connected_devices):
+        for _, dev1 in enumerate(connected_devices):
+            for _, dev2 in enumerate(connected_devices):
                 # Get channel gains for this edge server
                 gain1_idx = dev1['connected_edge_server_ids'].index(i)
                 gain2_idx = dev2['connected_edge_server_ids'].index(i)
                 
                 gain1 = dev1['channel_gains'][gain1_idx]
                 gain2 = dev2['channel_gains'][gain2_idx]
+
+                idx1 = dev1['device_id']
+                idx2 = dev2['device_id']
                 
                 # Compute correlation
                 corr_table[idx1, idx2] = compute_spatial_correlation(gain1, gain2)
@@ -126,17 +129,21 @@ def compute_spatial_correlation(channel_gain_i, channel_gain_j):
         Spatial correlation value between 0 and 1
     """
     numerator = np.abs(np.dot(channel_gain_i.conj(), channel_gain_j))**2
-    denominator = np.linalg.norm(channel_gain_i) * np.linalg.norm(channel_gain_j)
+    denominator = np.linalg.norm(channel_gain_i)**2 * np.linalg.norm(channel_gain_j)**2
     
     if denominator == 0:
         return 0
         
     correlation = numerator / denominator
+    
+    # Ensure correlation is between 0 and 1
+    correlation = np.clip(correlation, 0, 1)
+    
     return correlation
 
 if __name__ == '__main__':
     # Test parameters
-    num_devices = 10
+    num_devices = 5
     num_edge_servers = 2
     area_size = 1000
     cell_radius = 300
@@ -160,11 +167,26 @@ if __name__ == '__main__':
     print("\nChannel Gains for first device:")
     pprint.pprint(association_map_with_gains[0]['channel_gains'])
 
+    # Print correlation tables
+    print("\nSpatial Correlation Tables:")
+    correlation_tables = compute_spatial_correlation_table(association_map_with_gains, num_devices, num_edge_servers)
+    for edge_idx, corr_table in enumerate(correlation_tables):
+        print(f"\nEdge Server {edge_idx} Correlation Table:")
+        print(corr_table)
+        print()
+
     # Plot the system layout
     fig, ax = plt.subplots(figsize=(8, 8))
-    ax.scatter(*device_positions.T, c='blue', label='Devices')
+    
+    # Plot devices and add device IDs as labels
+    for device_id, (x, y) in enumerate(device_positions):
+        ax.scatter(x, y, c='blue')
+        ax.annotate(f'D{device_id}', (x, y), xytext=(5, 5), textcoords='offset points')
+    
+    # Plot edge servers
     ax.scatter(*edge_positions.T, c='red', marker='^', s=100, label='Edge Servers')
 
+    # Add coverage circles
     for (x, y) in edge_positions:
         circle = plt.Circle((x, y), cell_radius, color='red', alpha=0.1)
         ax.add_patch(circle)
@@ -172,6 +194,9 @@ if __name__ == '__main__':
     ax.set_xlim(0, area_size)
     ax.set_ylim(0, area_size)
     ax.set_title('Multi-Cell System with Coverage Verification')
+    
+    # Update legend to include both devices and edge servers
+    ax.scatter([], [], c='blue', label='Devices')  # Add devices to legend
     ax.legend()
     ax.grid(True)
     plt.show()
