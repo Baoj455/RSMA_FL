@@ -32,26 +32,28 @@ print("Model Dataset Initialize Success!")
 devices = initialize_devices(args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args)
 print("Device Initialize Success!")
 
-# Print association map
-print("\nDevice-Edge Association Map:")
-pprint.pprint(association_map)
-
-
-
-
 # Run Phase 1 device selection
 Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
 
 # Print results
 print("\nPhase 1 Device Selection Results:")
 for i, edge_server in enumerate(edge_servers):
+    
     print(f"\nEdge Server {i}:")
     print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
     print("Selected devices:", [device.id for device in edge_server.devices])
+    print("Selected devices number:", len(edge_server.devices))
     
     # Print class distribution
     data_dist = edge_server.get_data_class_list(args)
     total = sum(data_dist)
-    if total > 0:
-        dist_percentage = [count/total for count in data_dist]
-        print("Class distribution:", [f"{pct:.2%}" for pct in dist_percentage])
+    print("\nClass Distribution:")
+    for label, count in enumerate(data_dist):
+        proportion = count / total if total > 0 else 0
+        print(f"Class {label}: {count} samples ({proportion:.2%})")
+        if abs(proportion - class_proportions[label]) > args.data_class_threshold:
+            print(f"  ⚠️ Warning: Class {label} proportion ({proportion:.2%}) is over threshold ({args.data_class_threshold:.2%})")
+
+
+
+

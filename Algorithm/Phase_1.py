@@ -24,6 +24,49 @@ def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], associa
     # 4. If all edge servers are satisfied, return  
     return
 
+def select_device(args, 
+                  edge_server_id: int, 
+                  edge_servers: list[EdgeServer], 
+                  devices: list[Device], 
+                  association_map: list[dict], 
+                  edge_servers_satisfied: list[bool],
+                  class_proportions: list[float],
+                  correlation_tables: list[np.ndarray]):
+
+    # Calculate DCI for all unselected devices and sort
+    unselected_devices = [(device, DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables)) 
+                        for device in devices if device.selected == -1 and edge_server_id in device.connected_edge_server_ids]
+    
+    if not unselected_devices:
+        if not check_data_quantity_constraint(args, edge_server_id, edge_servers, edge_servers_satisfied):
+            return False
+        if not check_data_class_constraint(args, edge_servers[edge_server_id], class_proportions):
+            return False
+        if not check_data_balance(args, edge_server_id, edge_servers) == -1:
+            return False        
+        return True
+    
+    unselected_devices.sort(key=lambda x: x[1])  # Sort by DCI value
+    
+    # Find device with minimum DCI that satisfies data quantity constraint
+    for device, _ in unselected_devices:
+        edge_servers[edge_server_id].add_device(device)
+        device.selected = edge_server_id
+        if check_data_class_constraint(args, edge_servers[edge_server_id], class_proportions):
+            balance_server_id = check_data_balance(args, edge_server_id, edge_servers) # Result of data balance check
+            if balance_server_id == -1:
+                check_data_quantity_constraint(args, edge_server_id, edge_servers, edge_servers_satisfied)
+                return True
+            else:
+                if not select_device(args, balance_server_id, edge_servers, devices, association_map, edge_servers_satisfied, class_proportions, correlation_tables):
+                    edge_servers[edge_server_id].delete_device(device)
+                    device.selected = -1
+        else:
+            if not select_device(args, edge_server_id, edge_servers, devices, association_map, edge_servers_satisfied, class_proportions, correlation_tables):
+                edge_servers[edge_server_id].delete_device(device)
+                device.selected = -1
+ 
+    return False
 
 def DCI(args, device: Device, edge_server: EdgeServer, 
         num_classes: int, 
@@ -34,9 +77,6 @@ def DCI(args, device: Device, edge_server: EdgeServer,
 
     psi = 0
 
-    print(device.data_class_list)
-    print(edge_server.get_data_class_list(args))
-    print(num_classes)
     for i in range(num_classes):
         delta_i = np.abs( (device.data_class_list[i] + edge_server.get_data_class_list(args)[i]) / (data_quantity_device + edge_server.get_total_data_quantity()) - class_proportions[i])
         if delta_i < args.data_class_threshold:
@@ -57,63 +97,17 @@ def DCI(args, device: Device, edge_server: EdgeServer,
         average_correlation = average_correlation / len(edge_server.devices)
 
 
-    dci = (psi + average_correlation) * np.log10(1 / np.linalg.norm(device.channel_gain)**2)
+    dci = (50 * psi + average_correlation) * np.log10(1 / np.linalg.norm(device.channel_gain)**2)
 
     return dci
 
-def select_device(args, 
-                  edge_server_id: int, 
-                  edge_servers: list[EdgeServer], 
-                  devices: list[Device], 
-                  association_map: list[dict], 
-                  edge_servers_satisfied: list[bool],
-                  class_proportions: list[float],
-                  correlation_tables: list[np.ndarray]):
-
-    # Calculate DCI for all unselected devices and sort
-    unselected_devices = [(device, DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables)) 
-                        for device in devices if device.selected == -1]
-    
-    if not unselected_devices:
-        return
-        
-    unselected_devices.sort(key=lambda x: x[1])  # Sort by DCI value
-    
-    # Find device with minimum DCI that satisfies data quantity constraint
-    for device, _ in unselected_devices:
-        new_data_quantity = edge_servers[edge_server_id].get_total_data_quantity() + device.data_quantity
-        balance_server_id = check_data_balance(args, new_data_quantity, edge_server_id, edge_servers)
-        
-        if balance_server_id == -1:
-            edge_servers[edge_server_id].add_device(device)
-            device.selected = edge_server_id
-            check_data_quantity_constraint(args, edge_server_id, edge_servers, edge_servers_satisfied)
-            
-            if check_data_class_constraint(args, edge_servers[edge_server_id], class_proportions):
-                return
-            else:
-                select_device(args, edge_server_id, edge_servers, devices, association_map, edge_servers_satisfied, class_proportions, correlation_tables)
-                return
-            
-        elif balance_server_id == edge_server_id:
-            edge_servers[edge_server_id].add_device(device)
-            device.selected = edge_server_id
-            select_device(args, edge_server_id, edge_servers, devices, association_map, edge_servers_satisfied, class_proportions, correlation_tables)
-            return
-        else:
-            select_device(args, balance_server_id, edge_servers, devices, association_map, edge_servers_satisfied, class_proportions, correlation_tables)
-            return
-            
-    return 
-
-
-def check_data_balance(args, new_data_quantity: int, edge_server_id: int, edge_servers: list[EdgeServer]):
+def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
     for i in range(len(edge_servers)):
         if i == edge_server_id:
             continue
-        if new_data_quantity - edge_servers[i].get_total_data_quantity() > args.data_balance_threshold:
+        if edge_servers[edge_server_id].get_total_data_quantity() - edge_servers[i].get_total_data_quantity() > args.data_balance_threshold:
             return i
-        if new_data_quantity - edge_servers[i].get_total_data_quantity() < -args.data_balance_threshold:
+        if edge_servers[edge_server_id].get_total_data_quantity() - edge_servers[i].get_total_data_quantity() < -args.data_balance_threshold:
             return edge_server_id
 
     return -1

@@ -9,6 +9,7 @@ class Device:
         self.drop_rate = drop_rate
         self.drop_mask = drop_mask
         self.selected = -1
+        self.connected_edge_server_ids = association_map['connected_edge_server_ids']
 
     def compute_class_list(self, dataset, args):
         # Initialize a list to store count of samples for each class
