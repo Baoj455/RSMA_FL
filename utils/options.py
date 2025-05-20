@@ -47,6 +47,6 @@ def args_parser():
     # thresholds
     parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
-    parser.add_argument('--data_balance_threshold', type=int, default=800, help='maximum data quantity difference')
+    parser.add_argument('--data_balance_threshold', type=int, default=2000, help='maximum data quantity difference')
     args = parser.parse_args()
     return args

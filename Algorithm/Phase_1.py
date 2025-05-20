@@ -22,16 +22,15 @@ def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], associa
         data_class_list = edge_servers[i].get_data_class_list(args)
         total_data = edge_servers[i].get_total_data_quantity()
         data_class_bias = 0
-        
-        if total_data == 0:
-            # For empty edge servers, bias is sum of target proportions
-            data_class_bias = sum(class_proportions)
-        else:
-            # Calculate absolute deviation from target proportions
-            for j in range(len(class_proportions)):
-                data_class_bias += np.abs(data_class_list[j]/total_data - class_proportions[j])
+
+        for j in range(len(class_proportions)):
+            if edge_servers[i].get_data_class_list(args)[j] == 0:
+                data_class_bias += 1
+            else:
+                if np.abs(data_class_list[j]/total_data - class_proportions[j]) > args.data_class_threshold:
+                    data_class_bias += np.abs(data_class_list[j]/total_data - class_proportions[j])
                 
-        if data_class_bias > max_data_class_bias:
+        if data_class_bias >= max_data_class_bias:
             max_data_class_bias = data_class_bias
             selected_edge_server_id = i
 
@@ -67,7 +66,7 @@ def select_device(args,
                   class_proportions: list[float],
                   correlation_tables: list[np.ndarray]):
 
-    # Get all eligible devices and their DCIs
+    # Get all candidate devices and their DCIs
     candidate_devices = []
     for device in devices:
         if device.selected == -1 and edge_server_id in device.connected_edge_server_ids:
@@ -78,29 +77,24 @@ def select_device(args,
     if not candidate_devices:
         print("No feasible solution found in edge server", edge_server_id)
         return
+
+    candidate_devices.sort(key=lambda x: x[1])
     
-    for device, dci in candidate_devices:
-        data_class_improvement = 0
-        for i in range(len(class_proportions)):
-            bias_before = np.abs(edge_servers[edge_server_id].get_data_class_list(args)[i] / edge_servers[edge_server_id].get_total_data_quantity() - class_proportions[i])
-            bias_after = np.abs((edge_servers[edge_server_id].get_data_class_list(args)[i] + device.data_class_list[i]) / (edge_servers[edge_server_id].get_total_data_quantity() + device.data_quantity) - class_proportions[i])
-            data_class_improvement += bias_before - bias_after
-
-        if data_class_improvement > 0:
-            edge_servers[edge_server_id].add_device(device)
-            device.selected = edge_server_id
-
-    # check data balance
-    balance_server_id = check_data_balance(args, edge_server_id, edge_servers)
-
+    edge_servers[edge_server_id].add_device(candidate_devices[0][0])
+    candidate_devices[0][0].selected = edge_server_id
+           
     # check data class constraint
     check_data_class_constraint(args, edge_server_id, edge_servers, class_proportions, edge_servers_class_satisfied)
 
     # check data quantity constraint
     check_data_quantity_constraint(args, edge_server_id, edge_servers, edge_servers_quantity_satisfied)
 
-    if balance_server_id != -1:
+    # check data balance
+    balance_server_id = check_data_balance(args, edge_server_id, edge_servers)
+
+    while balance_server_id != -1:
         select_device(args, balance_server_id, edge_servers, devices, association_map, edge_servers_quantity_satisfied, edge_servers_class_satisfied, class_proportions, correlation_tables)
+        balance_server_id = check_data_balance(args, edge_server_id, edge_servers)
 
     return
 
@@ -114,9 +108,21 @@ def DCI(args, device: Device, edge_server: EdgeServer,
     psi = 0
 
     for i in range(num_classes):
-        delta_i = np.abs( (device.data_class_list[i] + edge_server.get_data_class_list(args)[i]) / (data_quantity_device + edge_server.get_total_data_quantity()) - class_proportions[i])
-        if delta_i < args.data_class_threshold:
-            delta_i = 0
+        # Calculate total data for this class after adding device
+        total_class_data = device.data_class_list[i] + edge_server.get_data_class_list(args)[i]
+        total_data = data_quantity_device + edge_server.get_total_data_quantity()
+        
+        # If no data for this class, set maximum penalty
+        if total_class_data == 0:
+            delta_i = 1
+        else:
+            # Calculate proportion difference from target
+            actual_proportion = total_class_data / total_data
+            delta_i = np.abs(actual_proportion - class_proportions[i])
+            
+            # If within threshold, no penalty
+            if delta_i < args.data_class_threshold:
+                delta_i = 0
 
         psi += delta_i
     
@@ -134,9 +140,10 @@ def DCI(args, device: Device, edge_server: EdgeServer,
 
     data_quality = psi + average_correlation
     channel_quality = np.log10(1 / np.linalg.norm(device.channel_gain)**2)
-    print(f"Data quality (psi + correlation): {data_quality}")
-    print(f"Channel quality (log path loss): {channel_quality}")
-    dci = 50 * (psi + average_correlation) + np.log10(1 / np.linalg.norm(device.channel_gain)**2)
+    # print(f"psi: {psi}")
+    # print(f"average_correlation: {average_correlation}")
+    # print(f"Channel quality (log path loss): {channel_quality}")
+    dci = 100 * (psi + average_correlation) + np.log10(1 / np.linalg.norm(device.channel_gain)**2)
 
     return dci
 

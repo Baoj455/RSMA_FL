@@ -143,8 +143,8 @@ def compute_spatial_correlation(channel_gain_i, channel_gain_j):
 
 if __name__ == '__main__':
     # Test parameters
-    num_devices = 5
-    num_edge_servers = 2
+    num_devices = 50
+    num_edge_servers = 7
     area_size = 1000
     cell_radius = 300
     num_antennas = 4

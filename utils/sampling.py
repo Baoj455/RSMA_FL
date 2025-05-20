@@ -48,7 +48,7 @@ def mnist_noniid(dataset, num_users):
             dict_users[i] = np.concatenate((dict_users[i], idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)
     return dict_users
 
-def mnist_mix(dataset, num_users, num_cells):
+def mnist_mix(dataset, num_users, num_cells): #original setup in the paper, which may cause in non feaible solution
     """
     IID intra-cell, non-IID inter-cell
     :param dataset:
