@@ -48,43 +48,113 @@ def mnist_noniid(dataset, num_users):
             dict_users[i] = np.concatenate((dict_users[i], idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)
     return dict_users
 
-def mnist_mix(dataset, num_users, num_cells): #original setup in the paper, which may cause in non feaible solution
-    """
-    IID intra-cell, non-IID inter-cell
-    :param dataset:
-    :param num_users:
-    :param num_cells:
-    :return:
-    """
-    num_items = len(dataset)//num_cells
-    all_idxs = [i for i in range(len(dataset))]
-    # labels = dataset.train_labels.numpy() 
-    labels = dataset.targets.numpy()
-    dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
-    for i in range(num_cells):
-        # partition $num_cells$ cell datasets 
-        cell_data_idx = set(np.random.choice(all_idxs, num_items, replace=False))
-        # the remaining part is left for other cells
-        all_idxs = list(set(all_idxs) - cell_data_idx)
-        num_shards, num_imgs = num_users*2//num_cells, num_items // (num_users*2 // num_cells)
-        # data shards for the current cell
-        idx_shard = [k for k in range(num_shards)]
-        idxs = list(cell_data_idx) #np.arange(i*num_items:(i+1)*num_items)
-        labels_cell = labels[idxs] # labels[list(dict_cells)]
-        print('mix: i: {:1d}'.format(i))
-        # sort labels
-        idxs_labels = np.vstack((idxs, labels_cell))
-        idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
-        idxs = idxs_labels[0, :]
+# def mnist_mix(dataset, num_users, num_cells): #original setup in the paper, which may cause in non feaible solution
+#     """
+#     IID intra-cell, non-IID inter-cell
+#     :param dataset:
+#     :param num_users:
+#     :param num_cells:
+#     :return:
+#     """
+#     num_items = len(dataset)//num_cells
+#     all_idxs = [i for i in range(len(dataset))]
+#     # labels = dataset.train_labels.numpy() 
+#     labels = dataset.targets.numpy()
+#     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
+#     for i in range(num_cells):
+#         # partition $num_cells$ cell datasets 
+#         cell_data_idx = set(np.random.choice(all_idxs, num_items, replace=False))
+#         # the remaining part is left for other cells
+#         all_idxs = list(set(all_idxs) - cell_data_idx)
+#         num_shards, num_imgs = num_users*2//num_cells, num_items // (num_users*2 // num_cells)
+#         # data shards for the current cell
+#         idx_shard = [k for k in range(num_shards)]
+#         idxs = list(cell_data_idx) #np.arange(i*num_items:(i+1)*num_items)
+#         labels_cell = labels[idxs] # labels[list(dict_cells)]
+#         print('mix: i: {:1d}'.format(i))
+#         # sort labels
+#         idxs_labels = np.vstack((idxs, labels_cell))
+#         idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
+#         idxs = idxs_labels[0, :]
 
-        # divide and assign
-        for j in range(num_users//num_cells):
-            rand_set = set(np.random.choice(idx_shard, 2, replace=False))
-            idx_shard = list(set(idx_shard) - rand_set)
-            for rand in rand_set:
-                dict_users[i*(num_users//num_cells)+j] = np.concatenate((dict_users[i*(num_users//num_cells)+j],
-                                                                         idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)    
+#         # divide and assign
+#         for j in range(num_users//num_cells):
+#             rand_set = set(np.random.choice(idx_shard, 2, replace=False))
+#             idx_shard = list(set(idx_shard) - rand_set)
+#             for rand in rand_set:
+#                 dict_users[i*(num_users//num_cells)+j] = np.concatenate((dict_users[i*(num_users//num_cells)+j],
+#                                                                          idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)    
+#     return dict_users
+
+def mnist_mix(dataset, num_users, num_cells, edge_server_coverage):
+    """
+    Inter-cell IID (pre-split per label), intra-cell non-IID (2 shard per device).
+    Data is globally disjoint. Devices only get assigned once even if covered multiple times.
+    """
+    import numpy as np
+
+    labels = dataset.targets.numpy()
+    num_classes = len(np.unique(labels))
+    total_data = len(dataset)
+
+    # Step 1: Class-wise index map, shuffle & split to each cell
+    class_indices = {i: np.where(labels == i)[0] for i in range(num_classes)}
+    for c in class_indices:
+        np.random.shuffle(class_indices[c])
+
+    # Step 2: Split each class into num_cells approximately equal parts
+    cell_class_data = {i: [] for i in range(num_cells)}
+    for c in range(num_classes):
+        splits = np.array_split(class_indices[c], num_cells)
+        for i in range(num_cells):
+            cell_class_data[i].extend(splits[i].tolist())
+
+    # Step 3: Per-cell non-IID device shard assignment
+    dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
+    assigned_devices = set()
+
+    for cell_id in range(num_cells):
+        data_idxs = np.array(cell_class_data[cell_id])
+        labels_cell = labels[data_idxs]
+        idxs_labels = np.vstack((data_idxs, labels_cell))
+        idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
+        sorted_idxs = idxs_labels[0, :]
+
+        covered_devices = edge_server_coverage[cell_id]
+        unassigned_devices = [d for d in covered_devices if d not in assigned_devices]
+        if not unassigned_devices:
+            continue
+
+        # Shard-wise split
+        num_shards = len(unassigned_devices) * 2
+        base_size = len(sorted_idxs) // num_shards
+        remainder = len(sorted_idxs) % num_shards
+        shard_sizes = [base_size + 1 if i < remainder else base_size for i in range(num_shards)]
+
+        shards = []
+        start = 0
+        for size in shard_sizes:
+            end = start + size
+            shards.append(sorted_idxs[start:end])
+            start = end
+
+        shard_pool = list(range(len(shards)))
+        for dev in unassigned_devices:
+            if len(shard_pool) < 2:
+                break  # 不足夠 shard 可分配
+            selected = np.random.choice(shard_pool, 2, replace=False)
+            shard_pool = list(set(shard_pool) - set(selected))
+            dict_users[dev] = np.concatenate([shards[s] for s in selected])
+            assigned_devices.add(dev)
+
+    # Check disjoint
+    all_data = np.concatenate(list(dict_users.values()))
+    assert len(all_data) == len(set(all_data)), "❌ Duplicate sample assigned!"
+
     return dict_users
+
+
+
 
 
 def cifar_iid(dataset, num_users):

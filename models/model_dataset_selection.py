@@ -2,7 +2,7 @@ from torchvision import datasets, transforms
 from utils.sampling import mnist_iid, mnist_noniid, mnist_mix, cifar_iid, cifar_noniid, cifar_mix
 from models.Nets import CNNCifar, CNNFmnist, MLP
 
-def Model_Dataset(args):
+def Model_Dataset(args, edge_server_coverage):
     if args.dataset == 'mnist':
         trans_mnist = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.1307,), (0.3081,))])
         dataset_train = datasets.MNIST('../data/mnist/', train=True, download=True, transform=trans_mnist)
@@ -11,8 +11,8 @@ def Model_Dataset(args):
         if args.iid:
             dict_users = mnist_iid(dataset_train, args.num_users)
         else:
-            # dict_users = mnist_mix(dataset_train, args.num_users, args.num_cells)
-            dict_users = mnist_noniid(dataset_train, args.num_users)
+            dict_users = mnist_mix(dataset_train, args.num_users, args.num_cells, edge_server_coverage)
+            # dict_users = mnist_noniid(dataset_train, args.num_users)
     elif args.dataset == 'fmnist':
         trans_fmnist = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.5,), (0.5,))])
         dataset_train = datasets.FashionMNIST('../data/fmnist', train=True, download=True, transform=trans_fmnist)

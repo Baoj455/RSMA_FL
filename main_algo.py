@@ -30,7 +30,7 @@ for edge_id, device_ids in edge_server_coverage.items():
 
 
 
-net_glob_IST, net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(args) # we only use net_glob_fed for training
+net_glob_IST, net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(args, edge_server_coverage) # we only use net_glob_fed for training
 
 # Calculate class distribution in the training dataset
 total_samples = len(dataset_train)
@@ -78,8 +78,35 @@ print("Device Initialize Success!")
 #         if abs(proportion - target) > args.data_class_threshold:
 #             print(f"  ⚠️ Warning: Class {class_idx} proportion ({proportion:.2%}) is over threshold ({args.data_class_threshold:.2%})")
 
+# Check if total data across all devices equals dataset size
+total_device_data = sum(device.data_quantity for device in devices)
+total_dataset_size = len(dataset_train)
 
+print(f"\nVerifying total data distribution:")
+print(f"Total data points across all devices: {total_device_data}")
+print(f"Total dataset size: {total_dataset_size}")
 
+if total_device_data != total_dataset_size:
+    print(f"⚠️ Warning: Data distribution mismatch!")
+    print(f"  {total_dataset_size - total_device_data} data points are unaccounted for")
+else:
+    print("✓ All dataset points are properly distributed across devices")
+
+# Verify no data point is assigned to multiple devices
+all_data_points = []
+for device in devices:
+    all_data_points.extend(device.data_idxs)
+    
+unique_data_points = set(all_data_points)
+if len(all_data_points) != len(unique_data_points):
+    print("\n⚠️ Warning: Some data points are assigned to multiple devices!")
+    print(f"  Total assignments: {len(all_data_points)}")
+    print(f"  Unique assignments: {len(unique_data_points)}")
+else:
+    print("\n✓ Each data point is assigned to exactly one device")
+
+for device in devices:
+    print(device.data_class_list)
 
 
 
