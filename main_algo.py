@@ -29,6 +29,7 @@ class_proportions = class_counts / total_samples
 print("Model Dataset Initialize Success!")
 
 
+
 devices = initialize_devices(args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args)
 print("Device Initialize Success!")
 

@@ -12,11 +12,16 @@
             "console": "integratedTerminal",
             "args": [
                 "--num_users",
-                "10",
+                "20",
                 "--num_classes",
                 "10",
                 "--num_cells",
-                "3"
+                "3",
+                "--data_class_threshold",
+                "0.03",
+                "--data_balance_threshold",
+                "2000",
+                "--iid"
             ]
         }
     ]
