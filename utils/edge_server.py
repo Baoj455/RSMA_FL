@@ -1,10 +1,12 @@
 from utils.device import Device
 
 class EdgeServer:
-    def __init__(self, server_id, args):
+    def __init__(self, server_id, args, coverage):
         self.id = server_id
         self.devices = []
         self.args = args
+        self.coverage = coverage
+        
 
     def add_device(self, device: Device):
         self.devices.append(device)
@@ -31,4 +33,4 @@ class EdgeServer:
         
         return data_class_list
 
-    
+

@@ -9,7 +9,13 @@ class Device:
         self.drop_rate = drop_rate
         self.drop_mask = drop_mask
         self.selected = -1
+        self.group_idx = -1
         self.connected_edge_server_ids = association_map['connected_edge_server_ids']
+        self.pvt_pow = 0
+        self.cmn_pow = 0
+        self.pvt_precoder = None
+        self.cmn_precoder = None
+
 
     def compute_class_list(self, dataset, args):
         # Initialize a list to store count of samples for each class

@@ -68,20 +68,22 @@ def select_device(args,
 
     # Get all candidate devices and their DCIs
     candidate_devices = []
+    min_dci = float('inf')
+    selected_device = None
+    
     for device in devices:
         if device.selected == -1 and edge_server_id in device.connected_edge_server_ids:
             dci = DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables)
-            candidate_devices.append((device, dci))
+            if dci < min_dci:
+                min_dci = dci
+                selected_device = device
     
-    # Sort by DCI and select device with lowest
-    if not candidate_devices:
+    if selected_device is None:
         print("No feasible solution found in edge server", edge_server_id)
         return
 
-    candidate_devices.sort(key=lambda x: x[1])
-    
-    edge_servers[edge_server_id].add_device(candidate_devices[0][0])
-    candidate_devices[0][0].selected = edge_server_id
+    edge_servers[edge_server_id].add_device(selected_device)
+    selected_device.selected = edge_server_id
            
     # check data class constraint
     check_data_class_constraint(args, edge_server_id, edge_servers, class_proportions, edge_servers_class_satisfied)
@@ -178,3 +180,31 @@ def check_data_quantity_constraint(args, edge_server_id: int, edge_servers: list
     if edge_servers[edge_server_id].get_total_data_quantity() >= args.data_quantity_threshold:
         edge_servers_quantity_satisfied[edge_server_id] = True
     return
+
+def check_phase_1_feasibility(args, edge_servers: list[EdgeServer], class_proportions: list[float]):
+    # Print results
+    print("\nPhase 1 Device Selection Results:")
+    for i, edge_server in enumerate(edge_servers):
+        data_dist = edge_server.get_data_class_list(args)
+        total = sum(data_dist)
+        
+        # Check if all class proportions meet threshold
+        feasible = True
+        if total > 0:
+            for label, count in enumerate(data_dist):
+                proportion = count / total
+                if abs(proportion - class_proportions[label]) > args.data_class_threshold:
+                    feasible = False
+                    break
+        else:
+            feasible = False
+            
+        print(f"\nEdge Server {i}:")
+        if feasible:
+            print("Status: FEASIBLE")
+        else:
+            print("Status: NOT FEASIBLE")
+        print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
+        print("Selected devices:", [device.id for device in edge_server.devices])
+        print("Selected devices number:", len(edge_server.devices))
+

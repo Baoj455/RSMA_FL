@@ -47,6 +47,10 @@ def args_parser():
     # thresholds
     parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
-    parser.add_argument('--data_balance_threshold', type=int, default=2000, help='maximum data quantity difference')
+    parser.add_argument('--data_balance_threshold', type=int, default=5000, help='maximum data quantity difference')
+
+    # communication parameters
+    parser.add_argument('--total_power_budget', type=int, default=100, help='total power budget')
+    parser.add_argument('--power_ratio', type=float, default=0.5, help='common part power ratio')
     args = parser.parse_args()
     return args
