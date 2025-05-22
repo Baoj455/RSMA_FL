@@ -38,27 +38,80 @@ def cal_sig_power(channel_gain, precoder):
     power = np.linalg.norm(np.dot(channel_gain, precoder)) ** 2
     return power
 
-def cal_pvt_rate(device: Device, edge_server: EdgeServer, args): # Not done yet
-    received_power = cal_sig_power(device.channel_gain[device.connected_edge_server_ids.index(edge_server.id)], device.pvt_precoder)
-    interference = 0
-    for i in edge_server.devices:
-        if i.index != Device.index:
-            interference += cal_sig_power(Device.gain, i.pvt_precoder)
-    SINR = received_power / (interference + noise)
-    Device.pvt_rate = rate_mapping(SINR)
+def cal_pvt_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
+    try:
+        # Get channel gain for current edge server
+        edge_idx = device.connected_edge_server_ids.index(edge_server.id)
+        device_gain = device.channel_gain[edge_idx]
+        received_power = cal_sig_power(device_gain, device.pvt_precoder)
+        
+        # Calculate intra-cell interference
+        intra_cell_interference = 0
+        if device.group_idx in edge_server.group_set:
+            for d in edge_server.group_set[device.group_idx]:
+                if d.id != device.id:
+                    intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
 
-def cal_cmn_rate(cluster_set, noise = 3.98e-21): # Not done yet
-    SINRs = []
-    for i in cluster_set:
-        received_power = cal_sig_power(i.gain, i.cmn_precoder)
-        interference = 0
-        for j in cluster_set:
-            interference += cal_sig_power(i.gain, j.pvt_precoder)
-        SINR = received_power / (interference + noise)
-        SINRs.append(SINR)
-    min_SINR = min(SINRs)
-    cmn_rate = rate_mapping(min_SINR)
-    return cmn_rate
+        # Calculate inter-cell interference
+        inter_cell_interference = 0
+        interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
+        for e in interference_set:
+            if device.group_idx in e.group_set:
+                for d in e.group_set[device.group_idx]:
+                    # Use channel gain between interfering device and current edge server
+                    e_edge_idx = device.connected_edge_server_ids.index(e.id)
+                    inter_cell_interference += cal_sig_power(device.channel_gain[e_edge_idx], d.pvt_precoder)
+
+        # Calculate SINR with safety check
+        denominator = intra_cell_interference + inter_cell_interference + args.noise_power
+        if denominator == 0:
+            SINR = float('inf')
+        else:
+            SINR = received_power / denominator
+            
+        device.pvt_rate = rate_mapping(SINR)
+        
+    except (ValueError, KeyError, IndexError) as e:
+        print(f"Error calculating private rate for device {device.id}: {str(e)}")
+        device.pvt_rate = 0  # Set a default value in case of error
+
+def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args): 
+    try:
+        # Get channel gain for current edge server
+        edge_idx = device.connected_edge_server_ids.index(edge_server.id)
+        device_gain = device.channel_gain[edge_idx]
+        received_power = cal_sig_power(device_gain, device.cmn_precoder)
+
+        # Calculate intra-cell interference
+        intra_cell_interference = 0
+        if device.group_idx in edge_server.group_set:
+            for d in edge_server.group_set[device.group_idx]:
+                intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
+
+        # Calculate inter-cell interference
+        inter_cell_interference = 0
+        interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
+        for e in interference_set:
+            if device.group_idx in e.group_set:
+                for d in e.group_set[device.group_idx]:
+                    # Use channel gain between interfering device and current edge server
+                    e_edge_idx = device.connected_edge_server_ids.index(e.id)
+                    inter_cell_interference += cal_sig_power(device.channel_gain[e_edge_idx], d.pvt_precoder)
+
+        # Calculate SINR with safety check
+        denominator = intra_cell_interference + inter_cell_interference + args.noise_power
+        if denominator == 0:
+            SINR = float('inf')
+        else:
+            SINR = received_power / denominator
+
+        device.cmn_rate = rate_mapping(SINR)
+        return device.cmn_rate
+
+    except (ValueError, KeyError, IndexError) as e:
+        print(f"Error calculating common rate for device {device.id}: {str(e)}")
+        device.cmn_rate = 0  # Set a default value in case of error
+        return device.cmn_rate
 
 def power_allocation(edge_servers: list[EdgeServer], args):
     total_devices = sum(len(edge_server.devices) for edge_server in edge_servers)
@@ -93,13 +146,20 @@ def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[E
 
         # Construct precoder matrix
         P = zero_forcing_precoder(H)
+        cmn_rate = []
         for idx, device in enumerate(group):
+            
             pvt_precoder = P[idx]
             norm_factor = np.sqrt(device.pvt_pow) / np.linalg.norm(pvt_precoder)
             device.pvt_precoder = pvt_precoder * norm_factor
-            device.cmn_precoder = calculate_cmn_precoder(device, edge_servers)
+            device.cmn_precoder = calculate_cmn_precoder(device, edge_server, args)
+            device.pvt_rate = cal_pvt_rate(device, edge_server, edge_servers, args)
+            cmn_rate.append(cal_cmn_rate(device, edge_server, edge_servers, args))
 
-    # Calculate the data rate
+        for device in group:
+            device.cmn_rate = min(cmn_rate)
+    
+
     
 
 def zero_forcing_precoder(H):
@@ -125,31 +185,6 @@ def zero_forcing_precoder(H):
     P_zf = [P_zf[:, i] for i in range(P_zf.shape[1])]
 
     return P_zf
-
-# def mmse_precoder_mu_miso_no_vstack(H, noise_power):
-#     # H: 通道矩陣 (2 x 2), 每個用戶有一個通道增益向量 (2,)
-#     # noise_power: 噪聲功率（標量）
-
-#     # 初始化矩陣，維度 [K x Nt]
-#     Nt = H[0].shape[0]  # 發送天線數
-#     K = len(H)  # 用戶數
-
-#     # 直接構建 H_matrix 矩陣，不使用 vstack
-#     H_matrix = np.zeros((K, Nt), dtype=complex)
-#     for i in range(K):
-#         H_matrix[i, :] = H[i]  # 將每個用戶的通道向量直接分配到矩陣中
-#     print(H_matrix)
-#     # 計算 MMSE precoder
-#     HH = np.conjugate(H_matrix.T) @ H_matrix  # H^H * H
-#     I = np.eye(Nt)  # 單位矩陣
-#     P_mmse = np.linalg.inv(HH + noise_power * I) @ np.conjugate(H_matrix.T)
-
-#     # 返回 precoder 矩陣的格式為 [nparray([]), nparray([]), ...]
-#     P_mmse_formatted = [P_mmse[:, i] for i in range(P_mmse.shape[1])]
-
-#     return P_mmse_formatted
-# P = mmse_precoder_mu_miso_no_vstack(H, 0)
-# print(P)
 
 if __name__ == "__main__":
     # Test case setup

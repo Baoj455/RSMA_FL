@@ -15,6 +15,8 @@ class Device:
         self.cmn_pow = 0
         self.pvt_precoder = None
         self.cmn_precoder = None
+        self.pvt_rate = 0
+        self.cmn_rate = 0
 
 
     def compute_class_list(self, dataset, args):
