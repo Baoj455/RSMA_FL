@@ -52,5 +52,6 @@ def args_parser():
     # communication parameters
     parser.add_argument('--total_power_budget', type=int, default=100, help='total power budget')
     parser.add_argument('--power_ratio', type=float, default=0.5, help='common part power ratio')
+    parser.add_argument('--noise', type=float, default=3.98e-21, help='noise power')
     args = parser.parse_args()
     return args

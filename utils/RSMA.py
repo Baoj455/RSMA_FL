@@ -1,7 +1,5 @@
 import numpy as np
-from channel import *
-from config import *
-from options import args
+from options import args_parser
 from edge_server import EdgeServer
 from device import Device
 
@@ -15,7 +13,7 @@ from device import Device
 #     device.pvt_precoder = precoder * norm_factor
     
 
-def calculate_cmn_precoder(device: Device, edge_server: EdgeServer):
+def calculate_cmn_precoder(device: Device, edge_server: EdgeServer, args):
     # Get the group index
     group_index = device.group_idx
 
@@ -25,7 +23,7 @@ def calculate_cmn_precoder(device: Device, edge_server: EdgeServer):
         raise ValueError("No devices found in the edge server")
     
     # Calculate average channel gain across all devices in the group
-    avg_gain = sum(d.channel_gain for d in devices) / len(devices)
+    avg_gain = sum(d.channel_gain[d.connected_edge_server_ids.index(edge_server.id)] for d in devices) / np.sqrt(len(devices) * args.num_antennas)
     
     # Calculate conjugate of average gain for Maximum Ratio Transmission
     precoder = np.conjugate(avg_gain)
@@ -40,11 +38,10 @@ def cal_sig_power(channel_gain, precoder):
     power = np.linalg.norm(np.dot(channel_gain, precoder)) ** 2
     return power
 
-def cal_pvt_rate(Device, cluster_set, noise = 3.98e-21): # Not done yet
-    received_power = cal_sig_power(Device.gain, Device.pvt_precoder)
+def cal_pvt_rate(device: Device, edge_server: EdgeServer, args): # Not done yet
+    received_power = cal_sig_power(device.channel_gain[device.connected_edge_server_ids.index(edge_server.id)], device.pvt_precoder)
     interference = 0
-    cluster_index = Device.cluster_idx
-    for i in cluster_set[cluster_index]:
+    for i in edge_server.devices:
         if i.index != Device.index:
             interference += cal_sig_power(Device.gain, i.pvt_precoder)
     SINR = received_power / (interference + noise)
@@ -92,7 +89,7 @@ def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[E
     for group in edge_server.group_set:
         H = []
         for device in group:
-            H.append(device.channel_gain)
+            H.append(device.channel_gain[device.connected_edge_server_ids.index(edge_server.id)])
 
         # Construct precoder matrix
         P = zero_forcing_precoder(H)
@@ -103,10 +100,7 @@ def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[E
             device.cmn_precoder = calculate_cmn_precoder(device, edge_servers)
 
     # Calculate the data rate
-    for _, j in enumerate(cluster_set):
-        for _, i in enumerate(j):
-            cal_pvt_rate(i, cluster_set)
-            i.cmn_rate = cal_cmn_rate(j)
+    
 
 def zero_forcing_precoder(H):
     # H: Channel matrix (nparray([]), nparray([]), ...), each array represents a user's channel gain vector
@@ -156,4 +150,45 @@ def zero_forcing_precoder(H):
 #     return P_mmse_formatted
 # P = mmse_precoder_mu_miso_no_vstack(H, 0)
 # print(P)
+
+if __name__ == "__main__":
+    # Test case setup
+    num_devices = 3
+    num_antennas = 4
+    args = args_parser()
+    power = 1
+    # Generate random channel gains for testing
+    np.random.seed(0)
+    H = [np.random.randn(num_antennas) + 1j*np.random.randn(num_antennas) for _ in range(num_devices)]
+    
+    # Calculate private precoders using zero-forcing
+    private_precoders = zero_forcing_precoder(H)
+    
+    # Calculate common precoder (pointing in direction of channel mean)
+    avg_gain = sum(gain for gain in H) / np.sqrt(len(H) * args.num_antennas)
+    
+    # Calculate conjugate of average gain for Maximum Ratio Transmission
+    precoder = np.conjugate(avg_gain)
+    
+    # Normalize precoder based on allocated common power
+    norm_factor = np.sqrt(power) / np.linalg.norm(precoder)
+
+    common_precoder_previous = precoder * norm_factor
+
+    common_precoder = avg_gain * norm_factor
+    
+    print("Channel gains:")
+    for i, h in enumerate(H):
+        print(f"Device {i}: {h}")
+    
+    # Calculate received signal powers
+    print("\nReceived signal powers:")
+    for i in range(num_devices):
+        private_power = cal_sig_power(H[i], private_precoders[i])
+        common_power_previous = cal_sig_power(H[i], common_precoder_previous)
+        common_power = cal_sig_power(H[i], common_precoder)
+        print(f"Device {i}:")
+        print(f"  Private signal power: {private_power:.4f}")
+        print(f"  Common signal power previous: {common_power_previous:.4f}")
+        print(f"  Common signal power: {common_power:.4f}")
 

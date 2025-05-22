@@ -1,4 +1,4 @@
-from utils.device import Device
+from device import Device
 
 class EdgeServer:
     def __init__(self, server_id, args, coverage):
