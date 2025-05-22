@@ -143,11 +143,11 @@ def compute_spatial_correlation(channel_gain_i, channel_gain_j):
 
 if __name__ == '__main__':
     # Test parameters
-    num_devices = 50
-    num_edge_servers = 7
+    num_devices = 5
+    num_edge_servers = 2
     area_size = 1000
     cell_radius = 300
-    num_antennas = 4
+    num_antennas = 2
 
     # Run the initialization
     device_positions, edge_positions, distances = init_multi_cell_system(
@@ -157,15 +157,12 @@ if __name__ == '__main__':
         cell_radius=cell_radius
     )
 
-    # Get and print device-edge association map
+    # Get device-edge association map
     association_map = get_device_edge_association_map(device_positions, distances, cell_radius)
-    print("\nDevice-Edge Association Map:")
-    pprint.pprint(association_map)
 
     # Compute channel gains
     association_map_with_gains = compute_channel_gain(association_map, num_antennas)
-    print("\nChannel Gains for first device:")
-    pprint.pprint(association_map_with_gains[0]['channel_gains'])
+    pprint.pprint(association_map)
 
     # Print correlation tables
     print("\nSpatial Correlation Tables:")

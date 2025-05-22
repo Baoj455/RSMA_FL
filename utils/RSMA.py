@@ -15,13 +15,16 @@ from device import Device
 #     device.pvt_precoder = precoder * norm_factor
     
 
-def calculate_cmn_precoder(device: Device, edge_servers: list[EdgeServer]):
-    # Get the selected edge server's devices
-    devices = edge_servers[device.selected].devices
+def calculate_cmn_precoder(device: Device, edge_server: EdgeServer):
+    # Get the group index
+    group_index = device.group_idx
+
+    # Get the group's devices
+    devices = edge_server.group_set[group_index]
     if not devices:
-        raise ValueError("No devices found in the selected edge server")
+        raise ValueError("No devices found in the edge server")
     
-    # Calculate average channel gain across all devices in the cluster
+    # Calculate average channel gain across all devices in the group
     avg_gain = sum(d.channel_gain for d in devices) / len(devices)
     
     # Calculate conjugate of average gain for Maximum Ratio Transmission
@@ -80,26 +83,25 @@ def power_allocation(edge_servers: list[EdgeServer], args):
                 device.pvt_pow = group_pvt_power / len(devices)
                 device.cmn_pow = group_cmn_power
 
-def update_transmission_rate(edge_servers: list[EdgeServer], args):
+def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
     # power allocation
     power_allocation(edge_servers, args)
+
     # precoder design
     # Put all channel into a big matrix H for Zero-forcing
-    for _, j in enumerate(edge_servers):
-        if not j:
-            break
+    for group in edge_server.group_set:
         H = []
-        for _, i in enumerate(j):
-            H.append(i.gain)
+        for device in group:
+            H.append(device.channel_gain)
+
         # Construct precoder matrix
         P = zero_forcing_precoder(H)
-    # for _, j in enumerate(cluster_set):
-        for idx, i in enumerate(j):
+        for idx, device in enumerate(group):
             pvt_precoder = P[idx]
-            norm_factor = np.sqrt(i.pvt_pow) / np.linalg.norm(pvt_precoder)
-            i.pvt_precoder = pvt_precoder * norm_factor
-            # P.pop(0)
-            i.cmn_precoder = calculate_cmn_precoder(i, cluster_set)
+            norm_factor = np.sqrt(device.pvt_pow) / np.linalg.norm(pvt_precoder)
+            device.pvt_precoder = pvt_precoder * norm_factor
+            device.cmn_precoder = calculate_cmn_precoder(device, edge_servers)
+
     # Calculate the data rate
     for _, j in enumerate(cluster_set):
         for _, i in enumerate(j):
