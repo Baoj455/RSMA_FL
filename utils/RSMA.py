@@ -1,7 +1,7 @@
 import numpy as np
-from options import args_parser
-from edge_server import EdgeServer
-from device import Device
+from utils.options import args_parser
+from utils.edge_server import EdgeServer
+from utils.device import Device
 
 # def calculate_pvt_precoder(device: Device): # MRT precoder design 先不用
 #     # Calculate conjugate of channel gain for Maximum Ratio Transmission (MRT)
@@ -23,7 +23,7 @@ def calculate_cmn_precoder(device: Device, edge_server: EdgeServer, args):
         raise ValueError("No devices found in the edge server")
     
     # Calculate average channel gain across all devices in the group
-    avg_gain = sum(d.channel_gain[d.connected_edge_server_ids.index(edge_server.id)] for d in devices) / np.sqrt(len(devices) * args.num_antennas)
+    avg_gain = sum(d.channel_gain[edge_server.id] for d in devices) / np.sqrt(len(devices) * args.num_antennas)
     
     # Calculate conjugate of average gain for Maximum Ratio Transmission
     precoder = np.conjugate(avg_gain)
@@ -35,103 +35,89 @@ def calculate_cmn_precoder(device: Device, edge_server: EdgeServer, args):
 
 
 def cal_sig_power(channel_gain, precoder):
+    if precoder is None:
+        return 0
     power = np.linalg.norm(np.dot(channel_gain, precoder)) ** 2
     return power
 
 def cal_pvt_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
-    try:
-        # Get channel gain for current edge server
-        edge_idx = device.connected_edge_server_ids.index(edge_server.id)
-        device_gain = device.channel_gain[edge_idx]
-        received_power = cal_sig_power(device_gain, device.pvt_precoder)
-        
-        # Calculate intra-cell interference
-        intra_cell_interference = 0
-        if device.group_idx in edge_server.group_set:
-            for d in edge_server.group_set[device.group_idx]:
-                if d.id != device.id:
-                    intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
-
-        # Calculate inter-cell interference
-        inter_cell_interference = 0
-        interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
-        for e in interference_set:
-            if device.group_idx in e.group_set:
-                for d in e.group_set[device.group_idx]:
-                    # Use channel gain between interfering device and current edge server
-                    e_edge_idx = device.connected_edge_server_ids.index(e.id)
-                    inter_cell_interference += cal_sig_power(device.channel_gain[e_edge_idx], d.pvt_precoder)
-
-        # Calculate SINR with safety check
-        denominator = intra_cell_interference + inter_cell_interference + args.noise_power
-        if denominator == 0:
-            SINR = float('inf')
-        else:
-            SINR = received_power / denominator
-            
-        device.pvt_rate = rate_mapping(SINR)
-        
-    except (ValueError, KeyError, IndexError) as e:
-        print(f"Error calculating private rate for device {device.id}: {str(e)}")
-        device.pvt_rate = 0  # Set a default value in case of error
-
-def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args): 
-    try:
-        # Get channel gain for current edge server
-        edge_idx = device.connected_edge_server_ids.index(edge_server.id)
-        device_gain = device.channel_gain[edge_idx]
-        received_power = cal_sig_power(device_gain, device.cmn_precoder)
-
-        # Calculate intra-cell interference
-        intra_cell_interference = 0
-        if device.group_idx in edge_server.group_set:
-            for d in edge_server.group_set[device.group_idx]:
+    # Get channel gain for current edge server
+    device_gain = device.channel_gain[edge_server.id]
+    received_power = cal_sig_power(device_gain, device.pvt_precoder)
+    
+    # Calculate intra-cell interference
+    intra_cell_interference = 0
+    if device.group_idx in edge_server.group_set:
+        for d in edge_server.group_set[device.group_idx]:
+            if d.id != device.id:
                 intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
 
-        # Calculate inter-cell interference
-        inter_cell_interference = 0
-        interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
-        for e in interference_set:
-            if device.group_idx in e.group_set:
-                for d in e.group_set[device.group_idx]:
-                    # Use channel gain between interfering device and current edge server
-                    e_edge_idx = device.connected_edge_server_ids.index(e.id)
-                    inter_cell_interference += cal_sig_power(device.channel_gain[e_edge_idx], d.pvt_precoder)
+    # Calculate inter-cell interference
+    inter_cell_interference = 0
+    interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
+    for e in interference_set:
+        if device.group_idx in e.group_set:
+            for d in e.group_set[device.group_idx]:
+                inter_cell_interference += cal_sig_power(device.channel_gain[e.id], d.pvt_precoder)
 
-        # Calculate SINR with safety check
-        denominator = intra_cell_interference + inter_cell_interference + args.noise_power
-        if denominator == 0:
-            SINR = float('inf')
-        else:
-            SINR = received_power / denominator
+    # Calculate SINR with safety check
+    denominator = intra_cell_interference + inter_cell_interference + args.noise_power
+    if denominator == 0:
+        SINR = float('inf')
+    else:
+        SINR = received_power / denominator
+        
+    return rate_mapping(SINR)
 
-        device.cmn_rate = rate_mapping(SINR)
-        return device.cmn_rate
+def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args): 
+    # Get channel gain for current edge server
+    device_gain = device.channel_gain[edge_server.id]
+    received_power = cal_sig_power(device_gain, device.cmn_precoder)
 
-    except (ValueError, KeyError, IndexError) as e:
-        print(f"Error calculating common rate for device {device.id}: {str(e)}")
-        device.cmn_rate = 0  # Set a default value in case of error
-        return device.cmn_rate
+    # Calculate intra-cell interference
+    intra_cell_interference = 0
+    if device.group_idx in edge_server.group_set:
+        for d in edge_server.group_set[device.group_idx]:
+            intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
+
+    # Calculate inter-cell interference
+    inter_cell_interference = 0
+    interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
+    for e in interference_set:
+        if device.group_idx in e.group_set:
+            for d in e.group_set[device.group_idx]:
+                inter_cell_interference += cal_sig_power(device.channel_gain[e.id], d.pvt_precoder)
+
+    # Calculate SINR with safety check
+    denominator = intra_cell_interference + inter_cell_interference + args.noise_power
+    if denominator == 0:
+        SINR = float('inf')
+    else:
+        SINR = received_power / denominator
+
+    device.cmn_rate = rate_mapping(SINR)
+    return device.cmn_rate
 
 def power_allocation(edge_servers: list[EdgeServer], args):
     total_devices = sum(len(edge_server.devices) for edge_server in edge_servers)
     total_power_per_device = args.total_power_budget / total_devices
     
     for edge_server in edge_servers:
-        devices = edge_server.devices
-        if len(devices) == 1:
-            # Single device case - no RSMA needed
-            devices[0].pvt_pow = total_power_per_device
-            devices[0].cmn_pow = 0
-        else:
-            # Multiple devices case - RSMA
-            group_power = total_power_per_device * len(devices)
-            group_cmn_power = group_power * args.power_ratio
-            group_pvt_power = group_power - group_cmn_power
-            for device in devices:
-                # Normalize power allocation within group
-                device.pvt_pow = group_pvt_power / len(devices)
-                device.cmn_pow = group_cmn_power
+        for group in edge_server.group_set:
+            devices = group
+            if len(devices) == 1:
+                # Single device case - no RSMA needed
+                devices[0].pvt_pow = total_power_per_device
+                devices[0].cmn_pow = 0
+            else:
+                # Multiple devices case - RSMA
+                group_power = total_power_per_device * len(devices)
+                group_cmn_power = group_power * args.power_ratio
+                group_pvt_power = group_power - group_cmn_power
+                for device in devices:
+                    # Normalize power allocation within group
+                    device.pvt_pow = group_pvt_power / len(devices)
+                    device.cmn_pow = group_cmn_power
 
 def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
     # power allocation
@@ -142,7 +128,7 @@ def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[E
     for group in edge_server.group_set:
         H = []
         for device in group:
-            H.append(device.channel_gain[device.connected_edge_server_ids.index(edge_server.id)])
+            H.append(device.channel_gain[edge_server.id])
 
         # Construct precoder matrix
         P = zero_forcing_precoder(H)
@@ -227,3 +213,29 @@ if __name__ == "__main__":
         print(f"  Common signal power previous: {common_power_previous:.4f}")
         print(f"  Common signal power: {common_power:.4f}")
 
+def rate_mapping(SINR_linear):
+    if SINR_linear <= 0:
+        return 0.0
+    
+    SINR_dB = 10 * np.log10(SINR_linear)
+
+    if SINR_dB < 0:
+        return 1 * 0.5   # BPSK 1/2
+    elif SINR_dB < 3:
+        return 1 * 0.75  # BPSK 3/4
+    elif SINR_dB < 6:
+        return 2 * 0.5   # QPSK 1/2
+    elif SINR_dB < 9:
+        return 2 * 0.75  # QPSK 3/4
+    elif SINR_dB < 12:
+        return 4 * 0.5   # 16QAM 1/2
+    elif SINR_dB < 15:
+        return 4 * 0.75  # 16QAM 3/4
+    elif SINR_dB < 18:
+        return 6 * 2/3   # 64QAM 2/3
+    elif SINR_dB < 21:
+        return 6 * 3/4   # 64QAM 3/4
+    elif SINR_dB < 24:
+        return 8 * 3/4   # 256QAM 3/4
+    else:
+        return 8 * 5/6   # 256QAM 5/6

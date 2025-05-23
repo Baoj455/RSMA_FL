@@ -48,10 +48,11 @@ def args_parser():
     parser.add_argument('--data_class_threshold', type=float, default=0.03, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
     parser.add_argument('--data_balance_threshold', type=int, default=5000, help='maximum data quantity difference')
+    parser.add_argument('--max_group_size', type=int, default=3, help='maximum group size')
 
     # communication parameters
     parser.add_argument('--total_power_budget', type=int, default=100, help='total power budget')
     parser.add_argument('--power_ratio', type=float, default=0.5, help='common part power ratio')
-    parser.add_argument('--noise', type=float, default=3.98e-21, help='noise power')
+    parser.add_argument('--noise_power', type=float, default=4.8024e-15, help='noise power')
     args = parser.parse_args()
     return args

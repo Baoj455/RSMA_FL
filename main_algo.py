@@ -2,6 +2,7 @@ from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
 from Algorithm.Phase_1 import Phase_1, check_phase_1_feasibility
+from Algorithm.Phase_2 import Phase_2, check_phase_2_feasibility
 import torch
 import pprint
 
@@ -26,6 +27,12 @@ print("Device Initialize Success!")
 # Run Phase 1 device selection
 Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
 check_phase_1_feasibility(args, edge_servers, class_proportions.tolist())
+
+# Run Phase 2 device grouping
+Phase_2(args, edge_servers, association_map, correlation_tables)
+check_phase_2_feasibility(args, edge_servers, correlation_tables)
+
+
 
 
 
