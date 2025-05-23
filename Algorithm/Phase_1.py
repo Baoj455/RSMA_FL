@@ -140,12 +140,11 @@ def DCI(args, device: Device, edge_server: EdgeServer,
             average_correlation += correlation_tables[edge_server.id][i.id][device.id]
         average_correlation = average_correlation / len(edge_server.devices)
 
-    data_quality = psi + average_correlation
-    channel_quality = np.log10(1 / np.linalg.norm(device.channel_gain[device.connected_edge_server_ids.index(edge_server.id)])**2)
-    # print(f"psi: {psi}")
+    channel_quality = np.log10(1 / np.linalg.norm(device.channel_gain[edge_server.id])**2)
+    print(f"psi: {psi}")
     # print(f"average_correlation: {average_correlation}")
     # print(f"Channel quality (log path loss): {channel_quality}")
-    dci = 100 * (psi + average_correlation) + channel_quality
+    dci = 30 * (psi + average_correlation) + channel_quality
 
     return dci
 

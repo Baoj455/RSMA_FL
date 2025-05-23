@@ -45,7 +45,7 @@ def args_parser():
     parser.add_argument('--seed', type=int, default=1, help='random seed (default: 1)')
 
     # thresholds
-    parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
+    parser.add_argument('--data_class_threshold', type=float, default=0.03, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
     parser.add_argument('--data_balance_threshold', type=int, default=5000, help='maximum data quantity difference')
 

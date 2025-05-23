@@ -6,7 +6,7 @@ class EdgeServer:
         self.devices = []
         self.args = args
         self.coverage = coverage
-        self.group_set = []
+        self.group_set = None
          
 
     def add_device(self, device: Device):

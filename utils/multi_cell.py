@@ -60,20 +60,18 @@ def get_device_edge_association_map(device_positions, distances, cell_radius):
     return association_map
 
 def compute_channel_gain(association_map, num_antennas):
-    channel_gains = []
 
     for info in association_map:
-        device_gains = []      
-        for j in range(len(info['connected_edge_server_ids'])):
+        device_gains = {}     
+        for idx_edge, edge_id in enumerate(info['connected_edge_server_ids']):
             # Shadowing per device-edge pair
             shadowing = 10 ** (np.random.normal(0, 1) / 10)
             # Path loss with correct parentheses
-            PL = 10 ** ((50 + 15 * math.log10(info['distances'][j])) / 10)
-            loss = PL * shadowing  # Total loss caused by path loss and shadowing
+            PL = 10 ** ((50 + 15 * math.log10(info['distances'][idx_edge])) / 10)
+            loss = np.sqrt(PL * shadowing)  # Total loss caused by path loss and shadowing
             g_k = np.random.normal(0, 1, num_antennas) + 1j * np.random.normal(0, 1, num_antennas)  # Small-scale fading
             h_k = g_k / loss  # Channel gain
-            device_gains.append(h_k)
-        channel_gains.append(device_gains)
+            device_gains[edge_id] = h_k
         info['channel_gains'] = device_gains
 
     return association_map
@@ -91,10 +89,9 @@ def compute_spatial_correlation_table(association_map, num_devices, num_edge_ser
     
     # Initialize correlation tables for each cell
     correlation_tables = []
-    for i in range(num_edge_servers):
+    for e in range(num_edge_servers):
         # Get devices connected to this edge server
-        connected_devices = [info for info in association_map if i in info['connected_edge_server_ids']]
-        num_connected = len(connected_devices)
+        connected_devices = [info for info in association_map if e in info['connected_edge_server_ids']]
         
         # Create correlation table for this cell
         corr_table = np.zeros((num_devices, num_devices))
@@ -103,11 +100,8 @@ def compute_spatial_correlation_table(association_map, num_devices, num_edge_ser
         for _, dev1 in enumerate(connected_devices):
             for _, dev2 in enumerate(connected_devices):
                 # Get channel gains for this edge server
-                gain1_idx = dev1['connected_edge_server_ids'].index(i)
-                gain2_idx = dev2['connected_edge_server_ids'].index(i)
-                
-                gain1 = dev1['channel_gains'][gain1_idx]
-                gain2 = dev2['channel_gains'][gain2_idx]
+                gain1 = dev1['channel_gains'][e]
+                gain2 = dev2['channel_gains'][e]
 
                 idx1 = dev1['device_id']
                 idx2 = dev2['device_id']
