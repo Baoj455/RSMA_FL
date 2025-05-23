@@ -37,16 +37,14 @@ def Model_Dataset(args, edge_server_coverage):
         exit('Error: unrecognized dataset')
     # build model
     if args.model == 'cnn' and args.dataset == 'cifar':
-        net_glob_IST = CNNCifar(model_size1=args.model_size1, partition_num=args.num_cells).to(args.device)
         net_glob_fed = CNNCifar(model_size1=args.model_size1).to(args.device)
     elif args.model == 'cnn' and args.dataset == 'fmnist':
-        net_glob_IST = CNNFmnist(model_size1=args.model_size1, model_size2=args.model_size2, partition_num=args.num_cells).to(args.device)
+    
         net_glob_fed = CNNFmnist(model_size1=args.model_size1, model_size2=args.model_size2).to(args.device)
     elif args.model == 'mlp':
-        net_glob_IST = MLP(dim_in=784, model_size=args.model_size, dim_out=10, partition_num=args.num_cells).to(args.device)
-        net_glob_fed = MLP(dim_in=784, model_size=args.model_size, dim_out=10).to(args.device)
+        net_glob_fed = MLP(dim_in=784, dim_out=10).to(args.device)
     else:
         exit('Error: unrecognized model')
-    return net_glob_IST, net_glob_fed, dict_users, dataset_train, dataset_test
+    return net_glob_fed, dict_users, dataset_train, dataset_test
 
 

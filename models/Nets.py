@@ -9,62 +9,52 @@ from models.model_partition_tool import *
 from models.Fed import FedAvg
 
 class MLP(nn.Module):
-    def __init__(self, dim_in, model_size, dim_out, partition_num=1):
+    def __init__(self, dim_in, dim_out):
         super(MLP, self).__init__()
         self.dim_in = dim_in
         self.dim_out = dim_out
-        self.partition_num = partition_num
-        self.model_size = model_size
-        self.temp_hidden_layer_index = [i for i in range(self.model_size)]
-        self.fc1 = nn.Linear(self.dim_in, self.model_size)
+        self.fc1 = nn.Linear(self.dim_in, 512)
+        self.fc2 = nn.Linear(512, 256)
+        self.fc3 = nn.Linear(256, self.dim_out)
         self.relu = nn.ReLU()
-        self.dropout = nn.Dropout()
-        self.fc2 = nn.Linear(self.model_size, self.dim_out)
-        # When the server partition the model, we need to mark
-        # the partition details of sub-models
-        if self.partition_num != 1:
-            self.partition_dim = create_list(self.model_size, self.partition_num)
-            self.hidden_layer_index_log = []
-            self.fc1_weight_partition = []
-            self.fc2_weight_partition = []
+
 
     def forward(self, x):
         x = x.view(-1, x.shape[1]*x.shape[-2]*x.shape[-1])
-        x = self.fc1(x)
-        x = self.dropout(x)
-        x = self.relu(x)
-        x = self.fc2(x)
+        x = self.relu(self.fc1(x))
+        x = self.relu(self.fc2(x))
+        x = self.fc3(x)
         return x
 
-    # The server will call this function when it finishes the model synchronization.
-    # Partition weights, bias is neglected, the effect is limitted
-    def partition_to_list(self):
-        print("Repartition parameters!")
-        shuffle(self.temp_hidden_layer_index) # self.temp_hidden_layer_index = [0,1,...,self.partition_dim-1]
-        self.hidden_layer_index_log.clear()
-        for i in range(self.partition_num):
-            current_indexes = torch.tensor(
-                self.temp_hidden_layer_index[i * self.partition_dim[0]:i * self.partition_dim[0] + self.partition_dim[i]])
-            self.hidden_layer_index_log.append(current_indexes)
-        self.fc1_weight_partition.clear()
-        self.fc2_weight_partition.clear()
-        # record the weight for each cell
-        self.fc1_weight_partition = partition_FC_layer_by_output_dim_0(
-            self.fc1.weight, self.hidden_layer_index_log)
-        # return a list containing first-layer weight for each cell
-        self.fc2_weight_partition = partition_FC_layer_by_input_dim_1(
-            self.fc2.weight, self.hidden_layer_index_log)
-        # return a list containing final-layer weight for each cell
+    # # The server will call this function when it finishes the model synchronization.
+    # # Partition weights, bias is neglected, the effect is limitted
+    # def partition_to_list(self):
+    #     print("Repartition parameters!")
+    #     shuffle(self.temp_hidden_layer_index) # self.temp_hidden_layer_index = [0,1,...,self.partition_dim-1]
+    #     self.hidden_layer_index_log.clear()
+    #     for i in range(self.partition_num):
+    #         current_indexes = torch.tensor(
+    #             self.temp_hidden_layer_index[i * self.partition_dim[0]:i * self.partition_dim[0] + self.partition_dim[i]])
+    #         self.hidden_layer_index_log.append(current_indexes)
+    #     self.fc1_weight_partition.clear()
+    #     self.fc2_weight_partition.clear()
+    #     # record the weight for each cell
+    #     self.fc1_weight_partition = partition_FC_layer_by_output_dim_0(
+    #         self.fc1.weight, self.hidden_layer_index_log)
+    #     # return a list containing first-layer weight for each cell
+    #     self.fc2_weight_partition = partition_FC_layer_by_input_dim_1(
+    #         self.fc2.weight, self.hidden_layer_index_log)
+    #     # return a list containing final-layer weight for each cell
 
-    def flush(self):
-        # update the model based on the collected parameters.
-        # Here we have to get around pytorch variable by use variable.data,
-        # since leaf variable disallowing in-place operation
-        # Note: only global server will call this method to synchronize all the models from edge servers
-        update_tensor_by_update_lists_dim_0(self.fc1.weight.data, self.fc1_weight_partition,
-                                            self.hidden_layer_index_log)
-        update_tensor_by_update_lists_dim_1(self.fc2.weight.data, self.fc2_weight_partition,
-                                            self.hidden_layer_index_log)
+    # def flush(self):
+    #     # update the model based on the collected parameters.
+    #     # Here we have to get around pytorch variable by use variable.data,
+    #     # since leaf variable disallowing in-place operation
+    #     # Note: only global server will call this method to synchronize all the models from edge servers
+    #     update_tensor_by_update_lists_dim_0(self.fc1.weight.data, self.fc1_weight_partition,
+    #                                         self.hidden_layer_index_log)
+    #     update_tensor_by_update_lists_dim_1(self.fc2.weight.data, self.fc2_weight_partition,
+    #                                         self.hidden_layer_index_log)
 
 class CNNCifar(nn.Module):
     def __init__(self, model_size1, partition_num=1):

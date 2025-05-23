@@ -61,6 +61,9 @@ def Phase_2(args, edge_servers: list[EdgeServer], association_map: list[dict], c
                 if not found_device:
                     break
                 
+    for edge_server in edge_servers:
+        update_group_transmission_rate(edge_server, edge_servers, args)
+                
 def cal_bw_cost(group: list[Device]):
     min_rate = float('inf')
     for device in group:

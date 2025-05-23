@@ -3,6 +3,7 @@ from utils.initialize import initialize_edge_servers, initialize_system, initial
 from models.model_dataset_selection import Model_Dataset
 from Algorithm.Phase_1 import Phase_1, check_phase_1_feasibility
 from Algorithm.Phase_2 import Phase_2, check_phase_2_feasibility
+from utils.dropout import create_random_weight_importance, create_drop_mask
 import torch
 import pprint
 
@@ -16,7 +17,7 @@ print("System Initialize Success!")
 edge_servers, edge_server_coverage = initialize_edge_servers(args.num_cells, args, association_map)
 print("Edge Server Initialize Success!")
 
-net_glob_IST, net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(args, edge_server_coverage) # we only use net_glob_fed for training
+net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(args, edge_server_coverage) # we only use net_glob_fed for training
 class_proportions = initialize_global_class_proportions(dataset_train)
 
 print("Model Dataset Initialize Success!")
@@ -32,6 +33,10 @@ check_phase_1_feasibility(args, edge_servers, class_proportions.tolist())
 Phase_2(args, edge_servers, association_map, correlation_tables)
 check_phase_2_feasibility(args, edge_servers, correlation_tables)
 
+# Run Phase 3 dropout mask creation
+weight_importance = create_random_weight_importance(devices, args)
+create_drop_mask(devices, weight_importance, args)
+print("Dropout Mask Creation Success!")
 
 
 

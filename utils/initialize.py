@@ -49,14 +49,14 @@ def initialize_devices(num_devices, dict_dataset, dataset_train, association_map
         dataset = [dataset_train[j] for j in dict_dataset[i]]
         
         # Create drop mask for fully connected layers
-        drop_mask = []
-        for layer in model.parameters():
-            if len(layer.shape) == 2:  # Fully connected layer
-                drop_mask.append(torch.ones_like(layer))
+        drop_mask = {}
+        for name, layer in model.named_parameters():
+            if 'fc' in name and 'weight' in name:  # Fully connected layer weights
+                drop_mask[name] = torch.ones_like(layer)
                 
         device = Device(device_id = i, association_map = association_map[i], 
                        data_idxs = dict_dataset[i], dataset = dataset, 
-                       drop_rate = 0.0, drop_mask = drop_mask, args = args)
+                       drop_mask = drop_mask, model = model, args = args)
         devices.append(device)
 
     return devices
