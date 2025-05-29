@@ -11,7 +11,7 @@ def args_parser():
     parser.add_argument('--num_edge_steps', type=int, default=3, help="rounds of edge every per global aggregation")
     # federated arguments
     parser.add_argument('--epochs', type=int, default=10, help="rounds of training")
-    parser.add_argument('--num_users', type=int, default=150, help="number of users: K")
+    parser.add_argument('--num_users', type=int, default=20, help="number of users: K")
     parser.add_argument('--local_ep', type=int, default=5, help="the number of local epochs: E")
     parser.add_argument('--local_bs', type=int, default=10, help="local batch size: B")
     parser.add_argument('--bs', type=int, default=128, help="test batch size")

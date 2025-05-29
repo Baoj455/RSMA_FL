@@ -25,6 +25,10 @@ print("Model Dataset Initialize Success!")
 devices = initialize_devices(args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args)
 print("Device Initialize Success!")
 
+weight_importance = create_random_weight_importance(devices, args)
+create_drop_mask(devices, weight_importance, args)
+print("Dropout Mask Creation Success!")
+
 # Run Phase 1 device selection
 Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
 check_phase_1_feasibility(args, edge_servers, class_proportions.tolist())
@@ -34,9 +38,7 @@ Phase_2(args, edge_servers, association_map, correlation_tables)
 check_phase_2_feasibility(args, edge_servers, correlation_tables)
 
 # Run Phase 3 dropout mask creation
-weight_importance = create_random_weight_importance(devices, args)
-create_drop_mask(devices, weight_importance, args)
-print("Dropout Mask Creation Success!")
+
 
 
 
