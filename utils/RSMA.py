@@ -13,7 +13,7 @@ from utils.device import Device
 #     device.pvt_precoder = precoder * norm_factor
     
 
-def calculate_cmn_precoder(device: Device, edge_server: EdgeServer, args):
+def calculate_cmn_precoder_SVD(device: Device, edge_server: EdgeServer, args):
     # Get the group index
     group_index = device.group_idx
 
@@ -41,6 +41,18 @@ def calculate_cmn_precoder(device: Device, edge_server: EdgeServer, args):
     device.cmn_precoder = common_precoder  # Store precoder in device
     return common_precoder
 
+def calculate_cmn_precoder(devices: list[Device], edge_server: EdgeServer, args):
+    if not devices:
+        raise ValueError("No devices found in the edge server")
+    
+    # Calculate average channel gain across all devices in the group
+    avg_channel_gain = 1 / np.sqrt(len(devices) * args.num_antennas) * sum(d.channel_gain[edge_server.id] for d in devices)
+    
+    # Normalize the precoder
+    common_precoder = avg_channel_gain / np.linalg.norm(avg_channel_gain)
+
+    return common_precoder
+
 
 def cal_sig_power(channel_gain, precoder):
     if precoder is None:
@@ -62,6 +74,7 @@ def cal_pvt_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     for d in edge_server.group_set[device.group_idx]:
         if d.id != device.id:
             intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
+    # print(f"Device {device.id} private interference: {intra_cell_interference}")
     
     # Calculate inter-cell interference from other edge servers
     inter_cell_interference = 0
@@ -92,6 +105,7 @@ def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     intra_cell_interference = 0
     for d in edge_server.group_set[device.group_idx]:
         intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
+    # print(f"Device {device.id} private interference: {intra_cell_interference}")
 
     # Calculate inter-cell interference
     inter_cell_interference = 0
@@ -154,20 +168,30 @@ def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[E
         for device in group:
             H.append(device.channel_gain[edge_server.id])
 
-        # Construct precoder matrix
-        P = zero_forcing_precoder(H)
-        cmn_rate = []
+        # Private precoder design
+        P = zero_forcing_precoder(H) # shape = (num_devices, num_antennas)
+        P_normalized = []
+        for i in range(len(P)):
+            P_normalized.append(P[i] / np.linalg.norm(P[i]))
+        
+        # Common precoder design
+        normalized_cmn_precoder = calculate_cmn_precoder(group, edge_server, args)
+
+        # Assign precoders to devices
         for idx, device in enumerate(group):
-            
-            pvt_precoder = P[idx]
-            norm_factor = np.sqrt(device.pvt_pow) / np.linalg.norm(pvt_precoder)
-            device.pvt_precoder = pvt_precoder * norm_factor
-            device.cmn_precoder = calculate_cmn_precoder(device, edge_server, args)
+            device.pvt_precoder = np.sqrt(device.pvt_pow) * P_normalized[idx]
+            device.cmn_precoder = np.sqrt(device.cmn_pow) * normalized_cmn_precoder
+
+        # Calculate common and private rates
+        cmn_rate = []
+        for device in group:
             device.pvt_rate = cal_pvt_rate(device, edge_server, edge_servers, args)
             cmn_rate.append(cal_cmn_rate(device, edge_server, edge_servers, args))
-
+        
+        # Update common rate - limited by worst user
+        min_cmn_rate = min(cmn_rate)
         for device in group:
-            device.cmn_rate = min(cmn_rate)
+            device.cmn_rate = min_cmn_rate
     
 
     
@@ -177,23 +201,22 @@ def zero_forcing_precoder(H):
     num_users = len(H)  # Number of users
     Nt = H[0].shape[0]  # Number of transmit antennas
 
-    # Initialize H_matrix, combine each user's channel gain vector into a matrix (K x Nt)
-    H_matrix = np.zeros((num_users, Nt), dtype=complex)
+    # Initialize H_matrix, combine each user's channel gain vector into a matrix (Nt x num_users)
+    H_matrix = np.zeros((Nt, num_users), dtype=complex)
     for i in range(num_users):
-        H_matrix[i, :] = H[i]  # Assign each user's channel vector to the matrix
+        H_matrix[:, i] = H[i]  # Assign each user's channel vector to the matrix
 
     # Calculate Zero-Forcing precoder
     try:
-        HH_inv = np.linalg.inv(H_matrix @ np.conjugate(H_matrix.T))  # Calculate (H H^H)^-1
-        P_zf = np.conjugate(H_matrix.T) @ HH_inv  # Calculate H^H (H H^H)^-1
+        HH_inv = np.linalg.inv(np.conjugate(H_matrix.T) @ H_matrix)  # Calculate (H^H H)^-1
+        P_zf = H_matrix @ HH_inv  # Calculate H (H^H H)^-1
     except np.linalg.LinAlgError:
         # Handle singular matrix case
         print("Warning: Channel matrix is singular, using pseudo-inverse")
-        P_zf = np.conjugate(H_matrix.T) @ np.linalg.pinv(H_matrix @ np.conjugate(H_matrix.T))
+        P_zf = H_matrix @ np.linalg.pinv(np.conjugate(H_matrix.T) @ H_matrix) #P_zf.shape: (Nt, num_users)
 
     # Return precoder matrix in the format [nparray([]), nparray([]), ...]
-    P_zf = [P_zf[:, i] for i in range(P_zf.shape[1])]
-
+    P_zf = np.array(P_zf).T # shape = (2,4)
     return P_zf
 
 def rate_mapping(SINR_linear):

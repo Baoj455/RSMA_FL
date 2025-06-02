@@ -39,20 +39,20 @@ Phase_2(args, edge_servers, association_map, correlation_tables)
 check_phase_2_feasibility(args, edge_servers, correlation_tables)
 
 # Run Phase 3 dropout mask creation
-# Phase_3(edge_servers, devices, args)
-# check_phase_3_feasibility(edge_servers, args)
+Phase_3(edge_servers, devices, args)
+check_phase_3_feasibility(edge_servers, args)
 
-# Print transmission rates for all devices
-print("\nTransmission Rates for All Devices:")
-for i, edge_server in enumerate(edge_servers):
-    print(f"\nEdge Server {i}:")
-    for j, group in enumerate(edge_server.group_set):
-        print(f"\nGroup {j}:")
-        for device in group:
-            print(f"  Device {device.id}:")
-            print(f"    Common Rate: {device.cmn_rate/1e6:.2f} Mbps")
-            print(f"    Private Rate: {device.pvt_rate/1e6:.2f} Mbps") 
-            print(f"    Total Rate: {(device.cmn_rate + device.pvt_rate)/1e6:.2f} Mbps")
+# # Print transmission rates for all devices
+# print("\nTransmission Rates for All Devices:")
+# for i, edge_server in enumerate(edge_servers):
+#     print(f"\nEdge Server {i}:")
+#     for j, group in enumerate(edge_server.group_set):
+#         print(f"\nGroup {j}:")
+#         for device in group:
+#             print(f"  Device {device.id}:")
+#             print(f"    Common Rate: {device.cmn_rate/1e6:.2f} Mbps")
+#             print(f"    Private Rate: {device.pvt_rate/1e6:.2f} Mbps") 
+#             print(f"    Total Rate: {(device.cmn_rate + device.pvt_rate)/1e6:.2f} Mbps")
 
 
 

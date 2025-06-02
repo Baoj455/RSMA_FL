@@ -58,12 +58,12 @@ def cal_group_cost(group: list[Device], args):
     group_comp_cost = cal_group_comp_cost(group)
     group_drop_rate_cost = cal_group_drop_rate_cost(group)
     
-    # print(f"\nDetailed cost breakdown for group:")
-    # print(f"Bandwidth cost: {group_bw_cost}")
-    # print(f"Computation cost: {1000 * 1e-12 * group_comp_cost}")
-    # print(f"Drop rate cost: {group_drop_rate_cost}")
-    # print(f"Total cost: {group_bw_cost + 1000 * 1e-12 * group_comp_cost + group_drop_rate_cost}")
+    print(f"\nDetailed cost breakdown for group:")
+    print(f"Bandwidth cost: {group_bw_cost}")
+    print(f"Computation cost: {1e-12 * group_comp_cost}")
+    print(f"Drop rate cost: {group_drop_rate_cost}")
+    print(f"Total cost: {group_bw_cost + 1e-12 * group_comp_cost + group_drop_rate_cost}")
     
-    return group_bw_cost + 1000 * 1e-12 * group_comp_cost + group_drop_rate_cost
+    return group_bw_cost + 1e-12 * group_comp_cost + group_drop_rate_cost
 
 

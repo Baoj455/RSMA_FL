@@ -197,6 +197,7 @@ def check_phase_1_feasibility(args, edge_servers: list[EdgeServer], class_propor
                     break
         else:
             feasible = False
+            raise ValueError("Total data quantity is 0")
             
         print(f"\nEdge Server {i}:")
         if feasible:
@@ -206,4 +207,5 @@ def check_phase_1_feasibility(args, edge_servers: list[EdgeServer], class_propor
         print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
         print("Selected devices:", [device.id for device in edge_server.devices])
         print("Selected devices number:", len(edge_server.devices))
+
 

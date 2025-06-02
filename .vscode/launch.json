@@ -12,7 +12,7 @@
             "console": "integratedTerminal",
             "args": [
                 "--num_users",
-                "20",
+                "75",
                 "--num_classes",
                 "10",
                 "--num_cells",
