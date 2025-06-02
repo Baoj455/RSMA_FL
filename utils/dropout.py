@@ -4,7 +4,7 @@ import numpy as np
 
 def create_drop_mask(devices: list[Device], weight_importance_list: list[dict], args):
     # Calculate range and steps for dropout rates
-    step_range = args.max_drop_rate * 10
+    step_range = round(args.max_drop_rate * 10)
     steps = [round(i * 0.1, 1) for i in range(int(step_range) + 1)]
     
     # Iterate through devices and their weight importance scores
@@ -62,9 +62,7 @@ def update_group_cmn_pvt_part(group: list[Device], args):
     for device in group[1:]:  # Start from second device
         for layer_name, mask in device.drop_mask.items():
             if isinstance(mask, torch.Tensor):
-                common_part[layer_name] = torch.logical_and(common_part[layer_name], mask)
-            else:
-                common_part[layer_name] &= mask
+                common_part[layer_name] = common_part[layer_name] * mask
 
     # Calculate private part for each device (device mask - common part)
     for device in group:
@@ -72,14 +70,12 @@ def update_group_cmn_pvt_part(group: list[Device], args):
         device.pvt_part = {}
         for layer_name in common_part:
             if isinstance(device.drop_mask[layer_name], torch.Tensor):
-                device.pvt_part[layer_name] = torch.logical_and(device.drop_mask[layer_name], torch.logical_not(common_part[layer_name]))
-            else:
                 device.pvt_part[layer_name] = device.drop_mask[layer_name] - common_part[layer_name]
 
 
-def cal_number_of_weights(masks: list[torch.Tensor]):
+def cal_number_of_weights(masks: dict[str, torch.Tensor]):
     size = 0
-    for mask in masks:
+    for mask in masks.values():
         size += mask.sum().item()  # Sum all 1s in the mask
     return size
 

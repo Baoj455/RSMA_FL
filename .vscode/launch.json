@@ -20,8 +20,7 @@
                 "--data_class_threshold",
                 "0.03",
                 "--data_balance_threshold",
-                "2000",
-                "--iid"
+                "2000"
             ]
         }
     ]

@@ -37,7 +37,7 @@ def args_parser():
     parser.add_argument('--iid', action='store_true', help='whether i.i.d or not')
     parser.add_argument('--num_classes', type=int, default=10, help="number of classes")
     parser.add_argument('--cell_radius', type=int, default=300, help='Coverage of each edge server')
-    parser.add_argument('--num_antennas', type=int, default=4, help='Number of antennas')
+    parser.add_argument('--num_antennas', type=int, default=2, help='Number of antennas')
     #parser.add_argument('--num_channels', type=int, default=3, help="number of channels of imges")
     parser.add_argument('--gpu', type=int, default=-1, help="GPU ID, -1 for CPU")
     parser.add_argument('--stopping_rounds', type=int, default=10, help='rounds of early stopping')
@@ -45,17 +45,17 @@ def args_parser():
     parser.add_argument('--seed', type=int, default=1, help='random seed (default: 1)')
 
     # thresholds
-    parser.add_argument('--data_class_threshold', type=float, default=0.03, help='data class constraint')
+    parser.add_argument('--data_class_threshold', type=float, default=0.035, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
     parser.add_argument('--data_balance_threshold', type=int, default=5000, help='maximum data quantity difference')
-    parser.add_argument('--max_group_size', type=int, default=3, help='maximum group size')
+    parser.add_argument('--max_group_size', type=int, default=4, help='maximum group size')
     parser.add_argument('--max_drop_rate', type=float, default=0.5, help='maximum dropout rate')
     parser.add_argument('--time_threshold', type=float, default=1, help='time threshold')
 
     # communication parameters
     parser.add_argument('--total_power_budget', type=int, default=100, help='total power budget')
     parser.add_argument('--power_ratio', type=float, default=0.5, help='common part power ratio')
-    parser.add_argument('--noise_power', type=float, default=4.8024e-15, help='noise power')
+    parser.add_argument('--noise_power', type=float, default=8.004e-14, help='noise power (k*T*B where k=1.38e-23, T=290K, B=20MHz)')
     parser.add_argument('--quantization_bit', type=int, default=32, help='quantization bit')
     args = parser.parse_args()
     return args

@@ -21,7 +21,7 @@ class Device:
         self.pvt_rate = 0
         self.cmn_rate = 0
         self.model = model
-        self.comp_capability = np.random.randint(1, 11)  # Computation capability (TFlops/s)
+        self.comp_capability = np.random.randint(1, 11) * 1e12 # Computation capability (TFlops/s)
         self.cmn_part = self.drop_mask
         self.pvt_part = self.drop_mask
 

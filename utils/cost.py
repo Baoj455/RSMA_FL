@@ -2,8 +2,29 @@ from utils.device import Device
 from utils.dropout import cal_number_of_weights
 
 def device_bw_cost(device: Device, args):
-    t_comm = max(( args.quantization_bit * cal_number_of_weights(device.cmn_part) / device.cmn_rate, args.quantization_bit * cal_number_of_weights(device.pvt_part) / device.pvt_rate))
+    # Calculate communication costs for common and private weights
+    cmn_weights = args.quantization_bit * cal_number_of_weights(device.cmn_part)
+    pvt_weights = args.quantization_bit * cal_number_of_weights(device.pvt_part)
+    
+    # Handle edge cases with zero rates
+    if device.cmn_rate == 0 and device.pvt_rate == 0:
+        raise ValueError("Both common and private rates cannot be zero")
+    elif device.cmn_rate == 0:
+        t_comm = pvt_weights / device.pvt_rate
+    elif device.pvt_rate == 0:
+        t_comm = cmn_weights / device.cmn_rate
+    else:
+        # Communication time is bottlenecked by the slower transmission
+        t_comm = max(cmn_weights / device.cmn_rate, pvt_weights / device.pvt_rate)
+        
+    # Calculate computation time
     t_comp = 6 * cal_number_of_weights(device.drop_mask) * device.data_quantity / device.comp_capability
+    
+    # Check if computation time exceeds threshold
+    if t_comp >= args.time_threshold:
+        raise ValueError("Computation time exceeds threshold")
+        
+    # Calculate bandwidth cost
     device_bw_cost = t_comm / (args.time_threshold - t_comp)
     return device_bw_cost
 
@@ -36,6 +57,13 @@ def cal_group_cost(group: list[Device], args):
     group_bw_cost = cal_group_bw_cost(group, args)
     group_comp_cost = cal_group_comp_cost(group)
     group_drop_rate_cost = cal_group_drop_rate_cost(group)
-    return group_bw_cost + group_comp_cost + group_drop_rate_cost
+    
+    # print(f"\nDetailed cost breakdown for group:")
+    # print(f"Bandwidth cost: {group_bw_cost}")
+    # print(f"Computation cost: {1000 * 1e-12 * group_comp_cost}")
+    # print(f"Drop rate cost: {group_drop_rate_cost}")
+    # print(f"Total cost: {group_bw_cost + 1000 * 1e-12 * group_comp_cost + group_drop_rate_cost}")
+    
+    return group_bw_cost + 1000 * 1e-12 * group_comp_cost + group_drop_rate_cost
 
 
