@@ -1,7 +1,7 @@
 from utils.edge_server import EdgeServer
 from utils.device import Device
 import numpy as np
-from utils.RSMA import update_group_transmission_rate
+from utils.RSMA import update_server_transmission_rate
 from utils.dropout import update_group_cmn_pvt_part
 
 
@@ -44,12 +44,12 @@ def Phase_2(args, edge_servers: list[EdgeServer], association_map: list[dict], c
                 for device, _ in average_correlation_list:
                     # Calculate the bandwidth cost before adding device into group
                     edge_server.group_set.append([device])
-                    update_group_transmission_rate(edge_server, edge_servers, args)
+                    update_server_transmission_rate(edge_server, edge_servers, args)
                     bw_cost_before = cal_bw_cost(edge_server.group_set[-2]) + 1 / (device.cmn_rate + device.pvt_rate)
                     edge_server.group_set.pop()
                     # Calculate the bandwidth cost after adding device into group
                     edge_server.group_set[-1].append(device)
-                    update_group_transmission_rate(edge_server, edge_servers, args)
+                    update_server_transmission_rate(edge_server, edge_servers, args)
                     bw_cost_after = cal_bw_cost(edge_server.group_set[-1])
                     
                     if bw_cost_after < bw_cost_before:
@@ -64,9 +64,9 @@ def Phase_2(args, edge_servers: list[EdgeServer], association_map: list[dict], c
                     break
                 
     for edge_server in edge_servers:
-        update_group_transmission_rate(edge_server, edge_servers, args)
+        update_server_transmission_rate(edge_server, edge_servers, args)
         for group in edge_server.group_set:
-            update_group_cmn_pvt_part(group, args)
+            update_group_cmn_pvt_part(group)
 
 # def Phase_2(args, edge_servers: list[EdgeServer], association_map: list[dict], correlation_tables: list[dict]):
 #     for edge_server in edge_servers:

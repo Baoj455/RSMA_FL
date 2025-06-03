@@ -157,7 +157,7 @@ def power_allocation(edge_servers: list[EdgeServer], args):
                     device.pvt_pow = private_power_per_device
                     device.cmn_pow = common_power  # All devices in group share common power
 
-def update_group_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
+def update_server_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
     # power allocation
     power_allocation(edge_servers, args)
 

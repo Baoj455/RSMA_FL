@@ -1,60 +1,152 @@
 from utils.edge_server import EdgeServer
 from utils.device import Device
-from utils.cost import cal_group_cost
+from utils.cost import cal_group_cost, cal_group_bw_cost, device_bw_cost, single_device_cost
+from utils.RSMA import update_server_transmission_rate
+from utils.dropout import update_group_cmn_pvt_part
 
-def phase_4(edge_servers: list[EdgeServer]):
-    edge_servers_done = [False] * len(edge_servers)
-    for e in edge_servers:
-        devices_done = {device.id: False for device in e.devices}
-        while not all(devices_done.values()):
-            device_elimination(e, devices_done)
-                    
+def Phase_4(edge_servers: list[EdgeServer], devices: list[Device], class_proportions: list[float], args):
+    # Track which devices have been processed
+    devices_state = {device.id: False for device in devices}
+    
+    # Process each edge server and group
+    for edge_server in edge_servers:
+        for group_idx, group in enumerate(edge_server.group_set):
+            # Keep processing group until all devices are handled
+            while not all(devices_state[device.id] for device in group):
+                # Try to eliminate a device from the group
+                satisfied, selected_device = device_elimination(edge_server, group_idx, devices_state, class_proportions, args, edge_servers, devices)
+                
+                if satisfied:
+                    # If constraints still satisfied after removal, try exchanging with device from another group
+                    exchange_with_selected_device(edge_servers, selected_device, class_proportions, args)
+                else:
+                    # Otherwise try exchanging with an unselected device
+                    exchange_with_unselected_device(devices, edge_servers, selected_device, class_proportions, args)
 
-
-
-def device_elimination(e: EdgeServer, devices_done: dict[int, bool], args, edge_servers: list[EdgeServer]):
-    # Find device with highest data quantity among undone devices
-    max_data_quantity = -1
+            # Mark device as processed
+            devices_state[selected_device.id] = True
+                                            
+def device_elimination(edge_server: EdgeServer, group_idx: int, devices_state: dict[int, bool], class_proportions: list[float], args, edge_servers: list[EdgeServer], devices: list[Device]):
+    # Find unprocessed device with highest cost in group
+    max_device_cost = float('-inf')
     selected_device = None
-    for device in e.devices:
-        if not devices_done[device.id] and device.data_quantity > max_data_quantity:
-            max_data_quantity = device.data_quantity
-            selected_device = device
+    group = edge_server.group_set[group_idx]
     
-    # Eliminate the selected device
-    prev_group_id = selected_device.group_idx if len(e.group_set[selected_device.group_idx]) > 1 else -1
-    prev_cost = cal_group_cost(e.group_set, args)
-    e.delete_device(selected_device)
-    eliminate = True
-    # check data constraints
-    if not check_data_balance(args, e.id, edge_servers) :
-        eliminate = False
-    if not check_data_class_constraint(args, e.id, edge_servers, e.class_proportions):
-        eliminate = False
-    if not check_data_quantity_constraint(args, e.id, edge_servers):
-        eliminate = False
+    for device in group:
+        if not devices_state[device.id]:
+            cost = single_device_cost(device, args)
+            if cost > max_device_cost:
+                max_device_cost = cost
+                selected_device = device
     
-    if cal_group_cost(e.group_set, args) > prev_cost:
-        eliminate = False
-    
-    if eliminate:
-        exchange_device(e, args, edge_servers)
+    if selected_device is None:
+        raise ValueError("Empty group!!")
         
+    # Eliminate the selected device
+    prev_group_idx = group_idx if len(group) > 1 else -1 # -1 means after elimination of device, the group will be empty and also eliminated
+    prev_cost = cal_group_cost(group, args)
+    edge_server.delete_device(selected_device)
 
+    # update transmission rate (reallocated power and transmission rate)
+    for edge_server in edge_servers:
+        update_server_transmission_rate(edge_server, edge_servers, args)
 
+    satisfied = False
+    if prev_group_idx != -1:
+        # Group still exists - update common/private parts and check constraints
+        update_group_cmn_pvt_part(group)
+        satisfied = (check_data_constraint(edge_server, edge_servers, class_proportions, args) and 
+                    cal_group_cost(group, args) < prev_cost)
+    else:
+        # Group eliminated - only check data constraints
+        satisfied = check_data_constraint(edge_server, edge_servers, class_proportions, args)
+
+    return satisfied, selected_device
+        
+def exchange_with_selected_device(edge_servers: list[EdgeServer], selected_device: Device, class_proportions: list[float], args):
+    # Get edge servers this device can connect to
+    connectable_edge_servers = [edge_servers[i] for i in selected_device.connected_edge_server_ids]
+    groups_bw_cost = []
+    
+    # Get all groups and their costs
+    for edge_server in connectable_edge_servers:
+        for group_idx, group in enumerate(edge_server.group_set):
+            groups_bw_cost.append((cal_group_bw_cost(group, args), edge_server, group_idx))
+            
+    # Try exchanging with highest cost groups first
+    groups_bw_cost.sort(key=lambda x: x[0], reverse=True)
+
+    for bw_cost, edge_server, group_idx in groups_bw_cost:
+        group = edge_server.group_set[group_idx]
+        prev_cost = cal_group_cost(group, args)
+
+        # Find device with highest bandwidth cost to exchange
+        max_bw_device = max(group, key=lambda d: device_bw_cost(d, args), default=None)
+        if max_bw_device is None:
+            raise ValueError("Empty group!!")
+
+        # Try exchanging devices
+        edge_server.add_device(selected_device, group_idx)
+        edge_server.delete_device(max_bw_device)
+        update_server_transmission_rate(edge_server, edge_servers, args)
+        update_group_cmn_pvt_part(group)
+
+        # Keep exchange if it improves cost while satisfying constraints
+        if (check_data_constraint(edge_server, edge_servers, class_proportions, args) and
+            cal_group_cost(group, args) < prev_cost):
+            return
+            
+        # Otherwise revert changes
+        edge_server.add_device(max_bw_device, group_idx)
+        edge_server.delete_device(selected_device)
+        update_server_transmission_rate(edge_server, edge_servers, args)
+        update_group_cmn_pvt_part(group)
+
+def exchange_with_unselected_device(devices: list[Device], edge_servers: list[EdgeServer], selected_device: Device, class_proportions: list[float], args):
+    if selected_device is None:
+        raise ValueError("Empty group!!")
+        
+    edge_server = edge_servers[selected_device.selected]
+    group_idx = selected_device.group_idx
+    group = edge_server.group_set[group_idx]
+    prev_cost = cal_group_cost(group, args)
+    
+    # Try exchanging with each unselected device
+    for device in devices:
+        if device.selected == -1:
+            # Copy dropout settings from selected device
+            device.drop_rate = selected_device.drop_rate
+            device.drop_mask = device.different_drop_rate_masks[device.drop_rate]
+            
+            # Try device exchange
+            edge_server.add_device(device, group_idx)
+            edge_server.delete_device(selected_device)
+            update_server_transmission_rate(edge_server, edge_servers, args)
+            update_group_cmn_pvt_part(group)
+
+            # Keep exchange if it improves cost while satisfying constraints
+            if (check_data_constraint(edge_server, edge_servers, class_proportions, args) and
+                cal_group_cost(group, args) < prev_cost):
+                return
+                
+            # Otherwise revert changes
+            edge_server.add_device(selected_device, group_idx)
+            edge_server.delete_device(device)
+            update_server_transmission_rate(edge_server, edge_servers, args)
+            update_group_cmn_pvt_part(group)
 
 def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
+    # Check data quantity difference between edge servers is within threshold
     for i in range(len(edge_servers)):
         if i == edge_server_id:
             continue
-        if edge_servers[edge_server_id].get_total_data_quantity() - edge_servers[i].get_total_data_quantity() > args.data_balance_threshold:
+        data_diff = edge_servers[edge_server_id].get_total_data_quantity() - edge_servers[i].get_total_data_quantity()
+        if abs(data_diff) > args.data_balance_threshold:
             return False
-        if edge_servers[edge_server_id].get_total_data_quantity() - edge_servers[i].get_total_data_quantity() < -args.data_balance_threshold:
-            return False
-
     return True
 
-def check_data_class_constraint(args, edge_server_id: int, edge_servers: list[EdgeServer], class_proportions: list[float], edge_servers_class_satisfied: list[bool]):
+def check_data_class_constraint(args, edge_server_id: int, edge_servers: list[EdgeServer], class_proportions: list[float]):
+    # Check class distribution matches target proportions within threshold
     data_class_list = edge_servers[edge_server_id].get_data_class_list(args)
     total_data = edge_servers[edge_server_id].get_total_data_quantity()
     
@@ -64,15 +156,15 @@ def check_data_class_constraint(args, edge_server_id: int, edge_servers: list[Ed
     for i in range(len(class_proportions)):
         if abs(data_class_list[i]/total_data - class_proportions[i]) > args.data_class_threshold:
             return False
-        
+            
     return True
 
-
 def check_data_quantity_constraint(args, edge_server_id: int, edge_servers: list[EdgeServer]):
-    if edge_servers[edge_server_id].get_total_data_quantity() >= args.data_quantity_threshold:
-        return True
-    return False
+    # Check edge server has minimum required data quantity
+    return edge_servers[edge_server_id].get_total_data_quantity() >= args.data_quantity_threshold
 
-def exchange_device(e: EdgeServer, args, edge_servers: list[EdgeServer]):
-
-
+def check_data_constraint(edge_server: EdgeServer, edge_servers: list[EdgeServer], class_proportions: list[float], args):
+    # Check all data constraints are satisfied
+    return (check_data_balance(args, edge_server.id, edge_servers) and
+            check_data_class_constraint(args, edge_server.id, edge_servers, class_proportions) and
+            check_data_quantity_constraint(args, edge_server.id, edge_servers))

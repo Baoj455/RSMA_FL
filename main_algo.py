@@ -4,9 +4,11 @@ from models.model_dataset_selection import Model_Dataset
 from Algorithm.Phase_1 import Phase_1, check_phase_1_feasibility
 from Algorithm.Phase_2 import Phase_2, check_phase_2_feasibility
 from Algorithm.Phase_3 import Phase_3, check_phase_3_feasibility
+from Algorithm.Phase_4 import Phase_4
 from utils.dropout import create_random_weight_importance, create_drop_mask
 import torch
 import pprint
+from utils.cost import cal_group_cost
 
 args = args_parser()
 args.device = torch.device('cuda:{}'.format(args.gpu) if torch.cuda.is_available() and args.gpu != -1 else 'cpu')
@@ -42,17 +44,47 @@ check_phase_2_feasibility(args, edge_servers, correlation_tables)
 Phase_3(edge_servers, devices, args)
 check_phase_3_feasibility(edge_servers, args)
 
-# # Print transmission rates for all devices
-# print("\nTransmission Rates for All Devices:")
-# for i, edge_server in enumerate(edge_servers):
-#     print(f"\nEdge Server {i}:")
-#     for j, group in enumerate(edge_server.group_set):
-#         print(f"\nGroup {j}:")
-#         for device in group:
-#             print(f"  Device {device.id}:")
-#             print(f"    Common Rate: {device.cmn_rate/1e6:.2f} Mbps")
-#             print(f"    Private Rate: {device.pvt_rate/1e6:.2f} Mbps") 
-#             print(f"    Total Rate: {(device.cmn_rate + device.pvt_rate)/1e6:.2f} Mbps")
+print("\nPhase 3 Edge Server and Group Results:")
+total_cost = 0
+for edge_server in edge_servers:
+    print(f"\nEdge Server {edge_server.id}:")
+    print(f"Total devices: {len(edge_server.devices)}")
+    print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
+    print(f"Data class distribution: {edge_server.get_data_class_list(args)}")
+    
+    print("\nGroups:")
+    total_cost = 0
+    for group_idx, group in enumerate(edge_server.group_set):
+        print(f"\tGroup {group_idx}:")
+        print(f"\tNumber of devices: {len(group)}")
+        print("\tDevices:", [d.id for d in group])
+        group_cost = cal_group_cost(group, args)
+        print(f"\tGroup cost: {group_cost:.2f}")
+        total_cost += group_cost
+print(f"\nSystem cost: {total_cost:.2f}")
+
+# Run Phase 4 device elimination and exchange
+Phase_4(edge_servers, devices, class_proportions.tolist(), args)
+
+print("\nFinal Edge Server and Group Results:")
+total_cost = 0
+for edge_server in edge_servers:
+    print(f"\nEdge Server {edge_server.id}:")
+    print(f"Total devices: {len(edge_server.devices)}")
+    print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
+    print(f"Data class distribution: {edge_server.get_data_class_list(args)}")
+    
+    print("\nGroups:")
+    total_cost = 0
+    for group_idx, group in enumerate(edge_server.group_set):
+        print(f"\tGroup {group_idx}:")
+        print(f"\tNumber of devices: {len(group)}")
+        print("\tDevices:", [d.id for d in group])
+        group_cost = cal_group_cost(group, args)
+        print(f"\tGroup cost: {group_cost:.2f}")
+        total_cost += group_cost
+print(f"\nSystem cost: {total_cost:.2f}")
+
 
 
 

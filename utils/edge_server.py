@@ -9,8 +9,12 @@ class EdgeServer:
         self.group_set = []
          
 
-    def add_device(self, device: Device):
+    def add_device(self, device: Device, group_idx: int = -1):
         self.devices.append(device)
+        device.selected = self.id
+        if group_idx != -1:
+            self.group_set[group_idx].append(device)
+        device.group_idx = group_idx
 
     def delete_device(self, device: Device):
         try:

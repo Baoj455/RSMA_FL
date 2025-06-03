@@ -44,7 +44,7 @@ def stage_1(group: list[Device], args):
     if new_drop_rate <= args.max_drop_rate:
         selected_device.drop_rate = new_drop_rate
         selected_device.drop_mask = selected_device.different_drop_rate_masks[new_drop_rate]
-        update_group_cmn_pvt_part(group, args)
+        update_group_cmn_pvt_part(group)
         new_cost = cal_group_cost(group, args)
 
         if new_cost < old_cost:
@@ -53,7 +53,7 @@ def stage_1(group: list[Device], args):
             # Revert changes if cost doesn't decrease
             selected_device.drop_rate = round(selected_device.drop_rate - 0.1, 1)
             selected_device.drop_mask = selected_device.different_drop_rate_masks[selected_device.drop_rate]
-            update_group_cmn_pvt_part(group, args)
+            update_group_cmn_pvt_part(group)
     
     return False, selected_device
 
@@ -87,7 +87,7 @@ def stage_2(selected_device: Device, group: list[Device], args):
         # Try new dropout rate
         device.drop_rate = best_rate
         device.drop_mask = device.different_drop_rate_masks[best_rate]
-        update_group_cmn_pvt_part(group, args)
+        update_group_cmn_pvt_part(group)
         
         new_cost = cal_group_cost(group, args)
             
@@ -97,7 +97,7 @@ def stage_2(selected_device: Device, group: list[Device], args):
             # Revert changes if cost doesn't decrease
             device.drop_rate = prev_rate
             device.drop_mask = device.different_drop_rate_masks[prev_rate]
-            update_group_cmn_pvt_part(group, args)
+            update_group_cmn_pvt_part(group)
                 
     return change
 

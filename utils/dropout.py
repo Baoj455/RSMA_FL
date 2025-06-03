@@ -47,7 +47,7 @@ def create_random_weight_importance(devices: list[Device], args):
         weight_importance[devices[i].id] = device_importance
     return weight_importance
 
-def update_group_cmn_pvt_part(group: list[Device], args):
+def update_group_cmn_pvt_part(group: list[Device]):
     if len(group) == 1:
         group[0].cmn_part = {}
         group[0].pvt_part = group[0].drop_mask
