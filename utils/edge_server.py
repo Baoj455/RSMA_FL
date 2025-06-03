@@ -12,12 +12,24 @@ class EdgeServer:
     def add_device(self, device: Device):
         self.devices.append(device)
 
-    def delete_device(self, device_id):
+    def delete_device(self, device: Device):
         try:
-            device = next(d for d in self.devices if d.id == device_id)
             self.devices.remove(device)
+            # Remove device from its group if it belongs to one
+            if device.group_idx != -1:
+                group_idx = device.group_idx
+                self.group_set[group_idx].remove(device)
+                # Remove empty group if no devices left
+                if not self.group_set[group_idx]:
+                    self.group_set.pop(group_idx)
+                    # Update group indices for remaining devices
+                    for d in self.devices:
+                        if d.group_idx > group_idx:
+                            d.group_idx -= 1
+                device.group_idx = -1
+                device.selected = -1
             return True
-        except StopIteration:
+        except ValueError:
             return False
 
     def get_total_data_quantity(self): # get the total data quantity
