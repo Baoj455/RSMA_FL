@@ -12,7 +12,7 @@
             "console": "integratedTerminal",
             "args": [
                 "--num_users",
-                "75",
+                "100",
                 "--num_classes",
                 "10",
                 "--num_cells",
@@ -20,7 +20,9 @@
                 "--data_class_threshold",
                 "0.03",
                 "--data_balance_threshold",
-                "2000"
+                "1000",
+                "--data_quantity_threshold",
+                "10000"
             ]
         }
     ]

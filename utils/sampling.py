@@ -126,23 +126,30 @@ def mnist_mix(dataset, num_users, num_cells, edge_server_coverage):
             continue
 
         # Shard-wise split
-        num_shards = len(unassigned_devices) * 2
-        base_size = len(sorted_idxs) // num_shards
-        remainder = len(sorted_idxs) % num_shards
-        shard_sizes = [base_size + 1 if i < remainder else base_size for i in range(num_shards)]
-
+        device_shard_count = np.random.zipf(a=3, size=len(unassigned_devices))
+        # Calculate total number of shards needed based on device_shard_count
+        total_shards = sum(device_shard_count)
+        base_size = len(sorted_idxs) // total_shards
+        remainder = len(sorted_idxs) % total_shards
+        
+        # Create shards of approximately equal size
+        shard_sizes = [base_size + 1 if i < remainder else base_size for i in range(total_shards)]
+        
         shards = []
         start = 0
         for size in shard_sizes:
             end = start + size
             shards.append(sorted_idxs[start:end])
             start = end
-
+            
+        # Assign shards to devices based on device_shard_count
         shard_pool = list(range(len(shards)))
-        for dev in unassigned_devices:
-            if len(shard_pool) < 2:
-                break  # 不足夠 shard 可分配
-            selected = np.random.choice(shard_pool, 2, replace=False)
+        for dev_idx, dev in enumerate(unassigned_devices):
+            num_shards_for_dev = device_shard_count[dev_idx]
+            if len(shard_pool) < num_shards_for_dev:
+                break  # Not enough shards left to allocate
+                
+            selected = np.random.choice(shard_pool, num_shards_for_dev, replace=False)
             shard_pool = list(set(shard_pool) - set(selected))
             dict_users[dev] = np.concatenate([shards[s] for s in selected])
             assigned_devices.add(dev)

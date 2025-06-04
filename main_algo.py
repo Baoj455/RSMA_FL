@@ -25,8 +25,27 @@ class_proportions = initialize_global_class_proportions(dataset_train)
 
 print("Model Dataset Initialize Success!")
 
+
+
 devices = initialize_devices(args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args)
 print("Device Initialize Success!")
+
+# print("\nDevice Data Statistics:")
+# for device in devices:
+#     print(f"\nDevice {device.id}:")
+#     print(f"Total data quantity: {device.data_quantity}")
+    
+#     # Get class labels and counts
+#     labels = dataset_train.targets.numpy()[list(dict_users[device.id])]
+#     unique_labels, counts = torch.unique(torch.tensor(labels), return_counts=True)
+    
+#     print("Data distribution by class:")
+#     for label, count in zip(unique_labels, counts):
+#         print(f"Class {label}: {count} samples")
+
+# print(f"Total data quantity: {sum(device.data_quantity for device in devices)}")
+
+
 
 weight_importance = create_random_weight_importance(devices, args)
 create_drop_mask(devices, weight_importance, args)

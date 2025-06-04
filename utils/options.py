@@ -46,8 +46,8 @@ def args_parser():
 
     # thresholds
     parser.add_argument('--data_class_threshold', type=float, default=0.035, help='data class constraint')
-    parser.add_argument('--data_quantity_threshold', type=int, default=5000, help='minimum data quantity')
-    parser.add_argument('--data_balance_threshold', type=int, default=5000, help='maximum data quantity difference')
+    parser.add_argument('--data_quantity_threshold', type=int, default=10000, help='minimum data quantity')
+    parser.add_argument('--data_balance_threshold', type=int, default=1000, help='maximum data quantity difference')
     parser.add_argument('--max_group_size', type=int, default=4, help='maximum group size')
     parser.add_argument('--max_drop_rate', type=float, default=0.5, help='maximum dropout rate')
     parser.add_argument('--time_threshold', type=float, default=4, help='time threshold') #range (2~10)

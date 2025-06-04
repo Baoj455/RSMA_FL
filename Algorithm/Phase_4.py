@@ -21,10 +21,10 @@ def Phase_4(edge_servers: list[EdgeServer], devices: list[Device], class_proport
                     exchange_with_selected_device(edge_servers, selected_device, class_proportions, args)
                 else:
                     # Otherwise try exchanging with an unselected device
-                    exchange_with_unselected_device(devices, edge_servers, selected_device, class_proportions, args)
+                    exchange_with_unselected_device(devices, edge_servers, selected_device, class_proportions, edge_server, group_idx, args)
 
-            # Mark device as processed
-            devices_state[selected_device.id] = True
+                # Mark device as processed
+                devices_state[selected_device.id] = True
                                             
 def device_elimination(edge_server: EdgeServer, group_idx: int, devices_state: dict[int, bool], class_proportions: list[float], args, edge_servers: list[EdgeServer], devices: list[Device]):
     # Find unprocessed device with highest cost in group
@@ -102,18 +102,18 @@ def exchange_with_selected_device(edge_servers: list[EdgeServer], selected_devic
         update_server_transmission_rate(edge_server, edge_servers, args)
         update_group_cmn_pvt_part(group)
 
-def exchange_with_unselected_device(devices: list[Device], edge_servers: list[EdgeServer], selected_device: Device, class_proportions: list[float], args):
+def exchange_with_unselected_device(devices: list[Device], edge_servers: list[EdgeServer], selected_device: Device, class_proportions: list[float], edge_server: EdgeServer, group_idx: int, args):
     if selected_device is None:
         raise ValueError("Empty group!!")
-        
-    edge_server = edge_servers[selected_device.selected]
-    group_idx = selected_device.group_idx
+    # Ensure group exists at index
+    if group_idx >= len(edge_server.group_set):
+        edge_server.group_set.append([])
     group = edge_server.group_set[group_idx]
     prev_cost = cal_group_cost(group, args)
     
     # Try exchanging with each unselected device
     for device in devices:
-        if device.selected == -1:
+        if device.selected == -1 and edge_server.id in device.connected_edge_server_ids:
             # Copy dropout settings from selected device
             device.drop_rate = selected_device.drop_rate
             device.drop_mask = device.different_drop_rate_masks[device.drop_rate]
@@ -134,6 +134,12 @@ def exchange_with_unselected_device(devices: list[Device], edge_servers: list[Ed
             edge_server.delete_device(device)
             update_server_transmission_rate(edge_server, edge_servers, args)
             update_group_cmn_pvt_part(group)
+            return
+    
+    # If no device can be exchanged, revert changes
+    edge_server.add_device(selected_device, group_idx)
+    update_server_transmission_rate(edge_server, edge_servers, args)
+    update_group_cmn_pvt_part(group)
 
 def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
     # Check data quantity difference between edge servers is within threshold
@@ -160,8 +166,11 @@ def check_data_class_constraint(args, edge_server_id: int, edge_servers: list[Ed
     return True
 
 def check_data_quantity_constraint(args, edge_server_id: int, edge_servers: list[EdgeServer]):
-    # Check edge server has minimum required data quantity
-    return edge_servers[edge_server_id].get_total_data_quantity() >= args.data_quantity_threshold
+    # Check all edge servers have minimum required data quantity
+    for edge_server in edge_servers:
+        if edge_server.get_total_data_quantity() < args.data_quantity_threshold:
+            return False
+    return True
 
 def check_data_constraint(edge_server: EdgeServer, edge_servers: list[EdgeServer], class_proportions: list[float], args):
     # Check all data constraints are satisfied
