@@ -44,7 +44,7 @@ def cal_group_comp_cost(group: list[Device]):
     for device in group:
         group_comp_cost += 6 * cal_number_of_weights(device.drop_mask) * device.data_quantity
 
-    return group_comp_cost
+    return 1e-12 * group_comp_cost
 
 def cal_group_drop_rate_cost(group: list[Device]):
     group_drop_rate_cost = 0
@@ -64,7 +64,7 @@ def cal_group_cost(group: list[Device], args):
     # print(f"Drop rate cost: {group_drop_rate_cost}")
     # print(f"Total cost: {group_bw_cost + 1e-12 * group_comp_cost + group_drop_rate_cost}")
     
-    return group_bw_cost + 1e-12 * group_comp_cost + group_drop_rate_cost
+    return group_bw_cost + group_comp_cost + group_drop_rate_cost
 
 def single_device_cost(device: Device, args):
     return device_bw_cost(device, args) + 1e-12 * 6 * cal_number_of_weights(device.drop_mask) * device.data_quantity + 1 / (1 - device.drop_rate)

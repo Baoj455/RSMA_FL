@@ -177,3 +177,24 @@ def check_data_constraint(edge_server: EdgeServer, edge_servers: list[EdgeServer
     return (check_data_balance(args, edge_server.id, edge_servers) and
             check_data_class_constraint(args, edge_server.id, edge_servers, class_proportions) and
             check_data_quantity_constraint(args, edge_server.id, edge_servers))
+
+def check_phase_4_feasibility(edge_servers: list[EdgeServer], args):
+    print("\nFinal Edge Server and Group Results:")
+    total_cost = 0
+    for edge_server in edge_servers:
+        print(f"\nEdge Server {edge_server.id}:")
+        print(f"Total devices: {len(edge_server.devices)}")
+        print(f"Total data quantity: {edge_server.get_total_data_quantity()}")
+        print(f"Data class distribution: {edge_server.get_data_class_list(args)}")
+        
+        print("\nGroups:")
+        total_cost = 0
+        for group_idx, group in enumerate(edge_server.group_set):
+            print(f"\tGroup {group_idx}:")
+            print(f"\tNumber of devices: {len(group)}")
+            print("\tDevices:", [d.id for d in group])
+            group_cost = cal_group_cost(group, args)
+            print(f"\tGroup cost: {group_cost:.2f}")
+            total_cost += group_cost
+    print(f"\nSystem cost: {total_cost:.2f}")
+

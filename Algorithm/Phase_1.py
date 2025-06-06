@@ -79,8 +79,7 @@ def select_device(args,
                 selected_device = device
     
     if selected_device is None:
-        print("No feasible solution found in edge server", edge_server_id)
-        return
+        raise ValueError("No feasible solution found in edge server", edge_server_id)
 
     edge_servers[edge_server_id].add_device(selected_device)
     selected_device.selected = edge_server_id

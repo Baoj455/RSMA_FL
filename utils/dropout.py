@@ -1,40 +1,34 @@
 from utils.device import Device
 import torch
 import numpy as np
+from concurrent.futures import ThreadPoolExecutor
+
+def process_device(device_id, device, weight_importance, steps):
+    device.different_drop_rate_masks = {}
+    for drop_rate in steps:
+        device.different_drop_rate_masks[drop_rate] = {}
+        for layer_name, importance in weight_importance.items():
+            flat_importance = importance.flatten()
+            num_to_drop = int(len(flat_importance) * drop_rate)
+            sorted_indices = torch.argsort(flat_importance, descending=False)[:num_to_drop]
+            mask = torch.ones_like(importance)
+            flat_mask = mask.flatten()
+            flat_mask[sorted_indices] = 0
+            mask = flat_mask.reshape(importance.shape)
+            device.different_drop_rate_masks[drop_rate][layer_name] = mask
 
 def create_drop_mask(devices: list[Device], weight_importance_list: list[dict], args):
     # Calculate range and steps for dropout rates
     step_range = round(args.max_drop_rate * 10)
     steps = [round(i * 0.1, 1) for i in range(int(step_range) + 1)]
     
-    # Iterate through devices and their weight importance scores
-    for device_id, weight_importance in weight_importance_list.items():
-        device = devices[device_id]
-        device.different_drop_rate_masks = {}
-        
-        # For each dropout rate
-        for drop_rate in steps:
-            device.different_drop_rate_masks[drop_rate] = {}
-            
-            # For each layer in the model
-            for layer_name, importance in weight_importance.items():
-                # Flatten importance tensor and get sorted indices
-                flat_importance = importance.flatten()
-                sorted_indices = torch.argsort(flat_importance)
-                
-                # Calculate number of weights to drop
-                num_weights = len(flat_importance)
-                num_to_drop = int(num_weights * drop_rate)
-                
-                # Create binary mask - 1 for kept weights, 0 for dropped
-                mask = torch.ones_like(importance)
-                flat_mask = mask.flatten()
-                flat_mask[sorted_indices[:num_to_drop]] = 0
-                mask = flat_mask.reshape(importance.shape)
-                
-                # Store the mask
-                device.different_drop_rate_masks[drop_rate][layer_name] = mask
-            
+    with ThreadPoolExecutor() as executor:
+        futures = []
+        for device_id, weight_importance in weight_importance_list.items():
+            device = devices[device_id]
+            futures.append(executor.submit(process_device, device_id, device, weight_importance, steps))
+        for future in futures:
+            future.result()  # Wait for all to finish
 
 def create_random_weight_importance(devices: list[Device], args):
     # If no federated training, construct random importance for each device
