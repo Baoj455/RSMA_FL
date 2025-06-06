@@ -10,16 +10,17 @@ import torch
 from utils.cost import cal_group_cost, cal_group_bw_cost, cal_group_comp_cost, cal_group_drop_rate_cost
 import pandas as pd
 import os
+from tqdm import tqdm
 
 args = args_parser()
 args.device = torch.device('cuda:{}'.format(args.gpu) if torch.cuda.is_available() and args.gpu != -1 else 'cpu')
 
-num_runs = 300
-time_threshold_values = range(2, 11)  # 2 to 10 inclusive
+num_runs = args.num_runs
+time_threshold_values = range(2, 11, 2)  # 2 to 10 inclusive
 
 results = []
 
-for time_threshold in time_threshold_values:
+for time_threshold in tqdm(time_threshold_values, desc="Processing time thresholds"):
     args.time_threshold = time_threshold
 
     system_communication_cost = 0
@@ -28,11 +29,10 @@ for time_threshold in time_threshold_values:
     system_cost = 0
     successful_runs = 0
 
-    run = 0
     while successful_runs < num_runs:
         try:
             association_map, correlation_tables = initialize_system(args.num_users, args.num_cells, args.cell_radius, args.num_antennas)
-            print("System Initialize Success!")
+            print("\nSystem Initialize Success!")
 
             edge_servers, edge_server_coverage = initialize_edge_servers(args.num_cells, args, association_map)
             print("Edge Server Initialize Success!")
@@ -75,9 +75,8 @@ for time_threshold in time_threshold_values:
             successful_runs += 1
             print(f"Run {successful_runs} for time_threshold={time_threshold} succeeded.")
         except Exception as e:
-            print(f"Error in run {run} for time_threshold={time_threshold}: {e}")
+            print(f"Error in run for time_threshold={time_threshold}: {e}")
             continue
-        run += 1
 
     # After all runs for this time_threshold
     avg_system_communication_cost = system_communication_cost / num_runs

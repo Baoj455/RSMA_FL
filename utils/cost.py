@@ -26,7 +26,7 @@ def device_bw_cost(device: Device, args):
         
     # Calculate bandwidth cost
     device_bw_cost = t_comm / (args.time_threshold - t_comp)
-    return device_bw_cost
+    return 2 * device_bw_cost
 
 def cal_group_bw_cost(group: list[Device], args):
     # Initialize with -inf since we want to find maximum
@@ -67,4 +67,4 @@ def cal_group_cost(group: list[Device], args):
     return group_bw_cost + group_comp_cost + group_drop_rate_cost
 
 def single_device_cost(device: Device, args):
-    return device_bw_cost(device, args) + 1e-12 * 6 * cal_number_of_weights(device.drop_mask) * device.data_quantity + 1 / (1 - device.drop_rate)
+    return 2 * device_bw_cost(device, args) + 1e-12 * 6 * cal_number_of_weights(device.drop_mask) * device.data_quantity + 1 / (1 - device.drop_rate)

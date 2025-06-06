@@ -22,7 +22,10 @@ def create_drop_mask(devices: list[Device], weight_importance_list: list[dict], 
     step_range = round(args.max_drop_rate * 10)
     steps = [round(i * 0.1, 1) for i in range(int(step_range) + 1)]
     
-    with ThreadPoolExecutor() as executor:
+    # Set max number of worker threads to use
+    max_workers = args.num_workers if hasattr(args, 'num_workers') else None
+    
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = []
         for device_id, weight_importance in weight_importance_list.items():
             device = devices[device_id]
