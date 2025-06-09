@@ -100,9 +100,9 @@ def create_mask_pool(args, pool_size=50):
 
 def apply_mask_from_pool(devices: list[Device], mask_pool: list[dict]):
     """Apply a randomly selected mask from the pool to the devices."""
-    for device in devices:
-        selected_mask = random.choice(mask_pool) # {drop_rate: {layer_name: mask_tensor}}
-        device.different_drop_rate_masks = selected_mask.copy() # {drop_rate: {layer_name: mask_tensor}}
+    selected_mask = random.sample(mask_pool, k=len(devices)) # [drop_rate: {layer_name: mask_tensor}]
+    for device, mask in zip(devices, selected_mask):
+        device.different_drop_rate_masks = mask.copy() # {drop_rate: {layer_name: mask_tensor}}
 
 
 

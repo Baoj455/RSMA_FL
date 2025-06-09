@@ -135,13 +135,11 @@ import numpy as np
 import copy
 import traceback
 
-def single_run(args, time_threshold):
+def single_run(args, time_threshold, mask_pool):
     """Execute a single run for a given time threshold"""
     args = copy.deepcopy(args)
     # Set time threshold for this run
     args.time_threshold = time_threshold
-
-    mask_pool = create_mask_pool(args, pool_size=50)
 
     # System initialization
     association_map, correlation_tables = initialize_system(
@@ -164,7 +162,9 @@ def single_run(args, time_threshold):
 
     # Handle mask application based on simulation mode
     if args.sim:
+        print("apply mask")
         apply_mask_from_pool(devices, mask_pool)
+        print("apply mask success")
 
     # Execute algorithm phases
     Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
@@ -209,6 +209,7 @@ def main():
     print(f"Using {max_workers} worker processes for parallel execution")
 
     all_results = []
+    mask_pool = create_mask_pool(args, pool_size=50)
 
     for time_threshold in tqdm(time_threshold_values, desc="Processing time thresholds"):
         print(f"\nProcessing time threshold: {time_threshold}")
@@ -217,26 +218,30 @@ def main():
         success_count = 0
         
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(single_run, args, time_threshold) for _ in range(20)]
+            futures = [executor.submit(single_run, args, time_threshold, mask_pool) for _ in range(500)]
             
+            with tqdm(total=len(num_runs), desc="Processing runs") as pbar:
+                for future in as_completed(futures):
+                    try:
+                        result = future.result(timeout=10)
+                        threshold_results.append(result)
+                        success_count += 1
+                        pbar.update(1)
 
-            for future in tqdm(as_completed(futures), total=len(futures), desc="Processing runs"):
-                try:
-                    result = future.result(timeout=300)
-                    threshold_results.append(result)
-                    success_count += 1
-
+                    except Exception as e:
+                        if DEBUG_MODE:
+                            raise
+                        else:
+                            tqdm.write(f"[ERROR] time_threshold={time_threshold}\n{traceback.format_exc()}")
+                    
                     if success_count >= num_runs:
-                        # Cancel remaining futures immediately
                         for f in futures:
                             if not f.done():
                                 f.cancel()
                         break
-                except Exception as e:
-                    if DEBUG_MODE:
-                        raise
-                    else:
-                        tqdm.write(f"[ERROR] time_threshold={time_threshold}\n{traceback.format_exc()}")
+
+
+
 
         # Calculate averages
         print(f"Success count: {success_count}")
