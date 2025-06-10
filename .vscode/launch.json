@@ -22,7 +22,8 @@
                 "--data_balance_threshold",
                 "1000",
                 "--data_quantity_threshold",
-                "10000"
+                "10000",
+                "--sim"
             ]
         }
     ]

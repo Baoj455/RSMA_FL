@@ -1,4 +1,5 @@
 from utils.device import Device
+from utils.dropout import update_group_cmn_pvt_part
 
 class EdgeServer:
     def __init__(self, server_id, args, coverage):
@@ -15,6 +16,9 @@ class EdgeServer:
         if group_idx != -1:
             self.group_set[group_idx].append(device)
         device.group_idx = group_idx
+        if group_idx != -1:
+            # update common/private parts
+            update_group_cmn_pvt_part(self.group_set[group_idx])
 
     def delete_device(self, device: Device):
         try:
@@ -30,6 +34,10 @@ class EdgeServer:
                     for d in self.devices:
                         if d.group_idx > group_idx:
                             d.group_idx -= 1
+                # update common/private parts
+                else:
+                    update_group_cmn_pvt_part(self.group_set[group_idx])
+
                 device.group_idx = -1
                 device.selected = -1
             return True

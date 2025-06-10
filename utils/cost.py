@@ -68,8 +68,8 @@ def cal_group_cost(group: list[Device], args):
     # print(f"Total cost: {group_bw_cost + 1e-12 * group_comp_cost + group_drop_rate_cost}")
     
     # return w_comm * group_bw_cost + w_comp * group_comp_cost + w_drop_rate * group_drop_rate_cost
-    return 5 * group_bw_cost + 1 * group_comp_cost + 1 * group_drop_rate_cost
+    return 3 * group_bw_cost + 1 * group_comp_cost + 1 * group_drop_rate_cost
 
 def single_device_cost(device: Device, args):
     # should be same as w_comm * group_bw_cost + w_comp * group_comp_cost + w_drop_rate * group_drop_rate_cost
-    return 5 * device_bw_cost(device, args) + cal_device_comp_cost(device) + 1 / (1 - device.drop_rate)
+    return 3 * device_bw_cost(device, args) + cal_device_comp_cost(device) + 1 / (1 - device.drop_rate)

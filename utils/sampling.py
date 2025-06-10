@@ -5,6 +5,7 @@
 
 import numpy as np
 from torchvision import datasets, transforms
+from concurrent.futures import ProcessPoolExecutor
 
 def mnist_iid(dataset, num_users):
     """
@@ -48,45 +49,8 @@ def mnist_noniid(dataset, num_users):
             dict_users[i] = np.concatenate((dict_users[i], idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)
     return dict_users
 
-# def mnist_mix(dataset, num_users, num_cells): #original setup in the paper, which may cause in non feaible solution
-#     """
-#     IID intra-cell, non-IID inter-cell
-#     :param dataset:
-#     :param num_users:
-#     :param num_cells:
-#     :return:
-#     """
-#     num_items = len(dataset)//num_cells
-#     all_idxs = [i for i in range(len(dataset))]
-#     # labels = dataset.train_labels.numpy() 
-#     labels = dataset.targets.numpy()
-#     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
-#     for i in range(num_cells):
-#         # partition $num_cells$ cell datasets 
-#         cell_data_idx = set(np.random.choice(all_idxs, num_items, replace=False))
-#         # the remaining part is left for other cells
-#         all_idxs = list(set(all_idxs) - cell_data_idx)
-#         num_shards, num_imgs = num_users*2//num_cells, num_items // (num_users*2 // num_cells)
-#         # data shards for the current cell
-#         idx_shard = [k for k in range(num_shards)]
-#         idxs = list(cell_data_idx) #np.arange(i*num_items:(i+1)*num_items)
-#         labels_cell = labels[idxs] # labels[list(dict_cells)]
-#         print('mix: i: {:1d}'.format(i))
-#         # sort labels
-#         idxs_labels = np.vstack((idxs, labels_cell))
-#         idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
-#         idxs = idxs_labels[0, :]
 
-#         # divide and assign
-#         for j in range(num_users//num_cells):
-#             rand_set = set(np.random.choice(idx_shard, 2, replace=False))
-#             idx_shard = list(set(idx_shard) - rand_set)
-#             for rand in rand_set:
-#                 dict_users[i*(num_users//num_cells)+j] = np.concatenate((dict_users[i*(num_users//num_cells)+j],
-#                                                                          idxs[rand*num_imgs:(rand+1)*num_imgs]), axis=0)    
-#     return dict_users
-
-def mnist_mix(dataset, num_users, num_cells, edge_server_coverage):
+def mnist_mix(dataset, num_users, num_cells, edge_server_coverage): # Modified into different data quantity distributions
     """
     Inter-cell IID (pre-split per label), intra-cell non-IID (2 shard per device).
     Data is globally disjoint. Devices only get assigned once even if covered multiple times.
@@ -154,11 +118,99 @@ def mnist_mix(dataset, num_users, num_cells, edge_server_coverage):
             dict_users[dev] = np.concatenate([shards[s] for s in selected])
             assigned_devices.add(dev)
 
+
     # Check disjoint
     all_data = np.concatenate(list(dict_users.values()))
     assert len(all_data) == len(set(all_data)), "❌ Duplicate sample assigned!"
 
     return dict_users
+
+# def process_cell(cell_id, class_data, labels, edge_server_coverage, assigned_devices): # For multi-processing
+#     data_idxs = np.array(class_data)
+#     labels_cell = labels[data_idxs]
+#     idxs_labels = np.vstack((data_idxs, labels_cell))
+#     idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
+#     sorted_idxs = idxs_labels[0, :]
+
+#     covered_devices = edge_server_coverage[cell_id]
+#     unassigned_devices = [d for d in covered_devices if d not in assigned_devices]
+#     if not unassigned_devices:
+#         return {}
+
+#     device_shard_count = np.random.zipf(a=3, size=len(unassigned_devices))
+#     total_shards = sum(device_shard_count)
+#     base_size = len(sorted_idxs) // total_shards
+#     remainder = len(sorted_idxs) % total_shards
+
+#     shard_sizes = [base_size + 1 if i < remainder else base_size for i in range(total_shards)]
+
+#     shards = []
+#     start = 0
+#     for size in shard_sizes:
+#         end = start + size
+#         shards.append(sorted_idxs[start:end])
+#         start = end
+
+#     shard_pool = list(range(len(shards)))
+#     user_dict = {}
+#     local_assigned = []
+
+#     for dev_idx, dev in enumerate(unassigned_devices):
+#         num_shards_for_dev = device_shard_count[dev_idx]
+#         if len(shard_pool) < num_shards_for_dev:
+#             break
+#         selected = np.random.choice(shard_pool, num_shards_for_dev, replace=False)
+#         shard_pool = list(set(shard_pool) - set(selected))
+#         user_dict[dev] = np.concatenate([shards[s] for s in selected])
+#         local_assigned.append(dev)
+
+#     return user_dict
+
+
+# def mnist_mix_parallel(dataset, num_users, num_cells, edge_server_coverage): # Multi-processing version
+#     labels = dataset.targets.numpy()
+#     num_classes = len(np.unique(labels))
+#     total_data = len(dataset)
+
+#     # Step 1: Class-wise split
+#     class_indices = {i: np.where(labels == i)[0] for i in range(num_classes)}
+#     for c in class_indices:
+#         np.random.shuffle(class_indices[c])
+
+#     cell_class_data = {i: [] for i in range(num_cells)}
+#     for c in range(num_classes):
+#         splits = np.array_split(class_indices[c], num_cells)
+#         for i in range(num_cells):
+#             cell_class_data[i].extend(splits[i].tolist())
+
+#     # Step 2: multiprocessing over cells
+#     manager = {}
+#     assigned_devices = set()
+#     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
+
+#     with ProcessPoolExecutor(max_workers = num_cells) as executor:
+#         futures = []
+#         for cell_id in range(num_cells):
+#             futures.append(executor.submit(
+#                 process_cell,
+#                 cell_id,
+#                 cell_class_data[cell_id],
+#                 labels,
+#                 edge_server_coverage,
+#                 assigned_devices.copy(),  # pass snapshot of assigned_devices
+#             ))
+
+#         for f in futures:
+#             result = f.result()
+#             for dev, data in result.items():
+#                 dict_users[dev] = data
+#                 assigned_devices.add(dev)
+
+#     # Final check
+#     all_data = np.concatenate(list(dict_users.values()))
+#     assert len(all_data) == len(set(all_data)), "❌ Duplicate sample assigned!"
+#     return dict_users
+
 
 
 

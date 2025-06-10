@@ -5,6 +5,8 @@ import random
 from tqdm import tqdm
 from models.Nets import CNNCifar, CNNFmnist, MLP
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
+import numpy as np
 
 #========================== For Simulation ===================================
 def process_device(weight_importance, steps):
@@ -87,14 +89,23 @@ def create_single_mask_pool(args):
     # Store the current mask state
     return different_drop_rate_masks
 
-def create_mask_pool(args, pool_size=50):
+def create_mask_pool(args, mask_pool_size=500):
     """Create a pool of pre-generated dropout masks using multithreading."""
+    filepath = f'mask_pool_{args.model}_{args.dataset}_{mask_pool_size}.pt'
+    if os.path.exists(filepath):
+        mask_pool = torch.load(filepath)
+        print(f"Loaded mask pool from {filepath}")
+        return mask_pool
+    else:
+        print(f"No mask pool found at {filepath}, creating new one")
+
     mask_pool = []
-    
     # Use ThreadPoolExecutor for parallel mask generation
-    for _ in tqdm(range(pool_size), desc="Creating mask pool"):
+    for _ in tqdm(range(mask_pool_size), desc="Creating mask pool"):
         current_masks = create_single_mask_pool(args)
         mask_pool.append(current_masks)
+
+    torch.save(mask_pool, filepath)
         
     return mask_pool
 
