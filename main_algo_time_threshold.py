@@ -6,7 +6,7 @@ from Algorithm.Phase_2 import Phase_2
 from Algorithm.Phase_3 import Phase_3
 from Algorithm.Phase_4 import Phase_4
 from utils.dropout import create_mask_pool, apply_mask_from_pool
-from utils.cost import cal_group_bw_cost, cal_group_comp_cost, cal_group_drop_rate_cost
+from utils.cost import cal_system_cost
 import torch
 import pandas as pd
 import os
@@ -17,10 +17,10 @@ import copy
 import traceback
 
 
-# Run for command line: python main_algo.py --sim --num_workers=10
+# Run for command line: python main_algo_time_threshold.py --sim --num_workers=10
 
 
-def single_run(args, time_threshold, mask_pool):
+def single_run(args, time_threshold, mask_pool, dropout_correlation_table_pool):
     
     """Execute a single run for a given time threshold"""
     args = copy.deepcopy(args)
@@ -48,36 +48,28 @@ def single_run(args, time_threshold, mask_pool):
 
     # Handle mask application based on simulation mode
     if args.sim:
-        apply_mask_from_pool(devices, mask_pool)
+        dropout_correlation_table = apply_mask_from_pool(devices, mask_pool, dropout_correlation_table_pool)
+    else:
+        dropout_correlation_table = None
 
     # Execute algorithm phases
     Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
-    Phase_2(args, edge_servers, association_map, correlation_tables)
-    Phase_3(edge_servers, devices, args)
-    Phase_4(edge_servers, devices, class_proportions.tolist(), args)
+    Phase_2(args, edge_servers, association_map, correlation_tables, dropout_correlation_table)
+    Phase_3(args, edge_servers, devices)
+    Phase_4(devices, edge_servers, class_proportions.tolist(), correlation_tables,args)
 
     # Calculate system costs
     system_communication_cost = 0
     system_computation_cost = 0
     system_drop_rate_cost = 0
-
-    for edge_server in edge_servers:
-        for group in edge_server.group_set:
-            system_communication_cost += 5 * cal_group_bw_cost(group, args)
-            system_computation_cost += cal_group_comp_cost(group)
-            system_drop_rate_cost += cal_group_drop_rate_cost(group)
-
-    system_cost = system_communication_cost + system_computation_cost + system_drop_rate_cost
-
+    system_communication_cost, system_computation_cost, system_drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args)
+    
     total_drop_rate = 0
     total_devices = 0
-    
-    for edge_server in edge_servers:
-        for group in edge_server.group_set:
-            for device in group:
-                total_drop_rate += device.drop_rate
-                total_devices += 1
-    
+    for device in devices:
+        if device.selected != -1:
+            total_drop_rate += device.drop_rate
+            total_devices += 1
     avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
 
     return {
@@ -108,7 +100,7 @@ def main():
     all_results = []
 
     if args.sim:
-        mask_pool = create_mask_pool(args, mask_pool_size=500)
+        mask_pool, dropout_correlation_table_pool = create_mask_pool(args, mask_pool_size=600)
 
     for time_threshold in tqdm(time_threshold_values, desc="Processing time thresholds"):
         print(f"\nProcessing time threshold: {time_threshold}")
@@ -117,7 +109,7 @@ def main():
         success_count = 0
         
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(single_run, args, time_threshold, mask_pool) for _ in range(400)]
+            futures = [executor.submit(single_run, args, time_threshold, mask_pool, dropout_correlation_table_pool) for _ in range(400)]
             
             with tqdm(total=num_runs, desc="Processing runs") as pbar:
                 for future in as_completed(futures):

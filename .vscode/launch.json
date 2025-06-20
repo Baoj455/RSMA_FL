@@ -8,22 +8,28 @@
             "name": "Python Debugger: Current File",
             "type": "debugpy",
             "request": "launch",
-            "program": "main_algo.py",
+            "program": "main_algo_for_testing.py",
             "console": "integratedTerminal",
             "args": [
                 "--num_users",
-                "100",
+                "30",
                 "--num_classes",
                 "10",
                 "--num_cells",
                 "3",
                 "--data_class_threshold",
-                "0.03",
+                "0.05",
                 "--data_balance_threshold",
-                "1000",
+                "3000",
                 "--data_quantity_threshold",
                 "10000",
-                "--sim"
+                "--sim",
+                "--num_runs",
+                "1",
+                "--power_ratio",
+                "0.4",
+                "--dropout_penalty",
+                "40"
             ]
         }
     ]

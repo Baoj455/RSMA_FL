@@ -7,42 +7,10 @@ from models.Nets import CNNCifar, CNNFmnist, MLP
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import numpy as np
+import scipy.stats
 
 #========================== For Simulation ===================================
-def process_device(weight_importance, steps):
-    """Process a single device's weight importance to create dropout masks.
-    
-    Args:
-        device_id: ID of the device
-        weight_importance: Dictionary mapping layer names to importance tensors
-        steps: List of dropout rates to generate masks for
-        
-    Returns:
-        Dictionary containing dropout masks for each rate and layer
-    """
-    different_drop_rate_masks = {}
-    
-    for drop_rate in steps:
-        different_drop_rate_masks[drop_rate] = {} # {drop_rate: {layer_name: mask_tensor}}
-        for layer_name, importance in weight_importance.items():
-            # Flatten importance tensor and calculate number of weights to drop
-            flat_importance = importance.flatten()
-            num_to_drop = int(len(flat_importance) * drop_rate)
-            
-            # Get indices of least important weights
-            sorted_indices = torch.argsort(flat_importance, descending=False)[:num_to_drop]
-            
-            # Create and apply mask
-            mask = torch.ones_like(importance)
-            flat_mask = mask.flatten()
-            flat_mask[sorted_indices] = 0
-            mask = flat_mask.reshape(importance.shape)
-            
-            different_drop_rate_masks[drop_rate][layer_name] = mask
-            
-    return different_drop_rate_masks
-
-def create_drop_mask(weight_importance: dict, args):
+def create_drop_mask(args, weight_importance: dict):
     """Create dropout masks for all devices using parallel processing."""
     # Calculate dropout rate steps
     step_range = round(args.max_drop_rate * 10)
@@ -51,6 +19,29 @@ def create_drop_mask(weight_importance: dict, args):
     
     # Configure number of worker threads
     max_workers = args.num_workers if hasattr(args, 'num_workers') else None
+    
+    def process_device(weight_importance, steps): # Create dropout masks for a single device
+        different_drop_rate_masks = {}
+        
+        for drop_rate in steps:
+            different_drop_rate_masks[drop_rate] = {} # {drop_rate: {layer_name: mask_tensor}}
+            for layer_name, importance in weight_importance.items():
+                # Flatten importance tensor and calculate number of weights to drop
+                flat_importance = importance.flatten()
+                num_to_drop = int(len(flat_importance) * drop_rate)
+                
+                # Get indices of least important weights
+                sorted_indices = torch.argsort(flat_importance, descending=False)[:num_to_drop]
+                
+                # Create and apply mask
+                mask = torch.ones_like(importance)
+                flat_mask = mask.flatten()
+                flat_mask[sorted_indices] = 0
+                mask = flat_mask.reshape(importance.shape)
+                
+                different_drop_rate_masks[drop_rate][layer_name] = mask
+                
+        return different_drop_rate_masks
     
     # Process devices in parallel
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -73,7 +64,7 @@ def create_random_weight_importance(model: nn.Module, args):
             weight_importance[name] = torch.rand(layer.shape)
     return weight_importance # {layer_name: importance_tensor}
 
-def create_single_mask_pool(args):
+def create_single_mask_pool(args, weight_importance_table):
     """Create a single set of masks for all devices."""
     if args.model == 'cnn' and args.dataset == 'cifar':
         model = CNNCifar(model_size1=args.model_size1)
@@ -85,35 +76,87 @@ def create_single_mask_pool(args):
         exit('Error: unrecognized model')
     
     weight_importance = create_random_weight_importance(model, args) # {layer_name: importance_tensor}
-    different_drop_rate_masks = create_drop_mask(weight_importance, args) # {drop_rate: {layer_name: mask_tensor}}
+    weight_importance_table.append(weight_importance)
+    different_drop_rate_masks = create_drop_mask(args, weight_importance) # {drop_rate: {layer_name: mask_tensor}}
     # Store the current mask state
     return different_drop_rate_masks
 
-def create_mask_pool(args, mask_pool_size=500):
+def compute_dropout_correlation_table(args, weight_importance_table: list[dict]): #{layer_name: importance_tensor}
+    dropout_correlation_table = np.zeros((len(weight_importance_table), len(weight_importance_table)))
+    max_workers = args.num_workers if hasattr(args, 'num_workers') else None
+    def compute_correlation(i, j):
+        correlation = 0
+        for layer_name, importance in weight_importance_table[i].items():
+            importance_i = importance.flatten()
+            importance_j = weight_importance_table[j][layer_name].flatten()
+            correlation += (1 + scipy.stats.spearmanr(importance_i, importance_j)[0]) / 2
+        return correlation / len(weight_importance_table[i])
+
+    # Use ThreadPoolExecutor for parallel processing
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = []
+        for i in tqdm(range(len(weight_importance_table)), desc="Creating dropout correlation table"):
+            for j in range(i+1, len(weight_importance_table)):
+                futures.append((i, j, executor.submit(compute_correlation, i, j)))
+        
+        # Collect results and update correlation table
+        for i, j, future in futures:
+            correlation = future.result()
+            dropout_correlation_table[i, j] = correlation
+            dropout_correlation_table[j, i] = correlation
+    
+    print(f"Dropout correlation table created successfully with shape {dropout_correlation_table.shape}")
+        
+    return dropout_correlation_table
+
+
+    
+
+def create_mask_pool(args, mask_pool_size=10):
     """Create a pool of pre-generated dropout masks using multithreading."""
-    filepath = f'mask_pool_{args.model}_{args.dataset}_{mask_pool_size}.pt'
-    if os.path.exists(filepath):
-        mask_pool = torch.load(filepath)
-        print(f"Loaded mask pool from {filepath}")
-        return mask_pool
+    filepath_mask_pool = f'mask_pool_{args.model}_{args.dataset}_{mask_pool_size}.pt'
+    filepath_dropout_correlation_table = f'dropout_correlation_table_{args.model}_{args.dataset}_{mask_pool_size}.pt'
+
+    if os.path.exists(filepath_mask_pool) and os.path.exists(filepath_dropout_correlation_table):
+        mask_pool = torch.load(filepath_mask_pool)
+        dropout_correlation_table = torch.load(filepath_dropout_correlation_table)
+        print(f"Loaded mask pool from {filepath_mask_pool}")
+        print(f"Loaded dropout correlation table from {filepath_dropout_correlation_table}")
+        return mask_pool, dropout_correlation_table
     else:
-        print(f"No mask pool found at {filepath}, creating new one")
+        print(f"No mask pool found at {filepath_mask_pool}, creating new one")
+        print(f"No dropout correlation table found at {filepath_dropout_correlation_table}, creating new one")
 
     mask_pool = []
+    weight_importance_table = []
     # Use ThreadPoolExecutor for parallel mask generation
     for _ in tqdm(range(mask_pool_size), desc="Creating mask pool"):
-        current_masks = create_single_mask_pool(args)
+        current_masks = create_single_mask_pool(args, weight_importance_table)
         mask_pool.append(current_masks)
 
-    torch.save(mask_pool, filepath)
+    dropout_correlation_table = compute_dropout_correlation_table(args, weight_importance_table)
+    torch.save(dropout_correlation_table, filepath_dropout_correlation_table)
+    torch.save(mask_pool, filepath_mask_pool)
         
-    return mask_pool
+    return mask_pool, dropout_correlation_table
 
-def apply_mask_from_pool(devices: list[Device], mask_pool: list[dict]):
-    """Apply a randomly selected mask from the pool to the devices."""
-    selected_mask = random.sample(mask_pool, k=len(devices)) # [drop_rate: {layer_name: mask_tensor}]
+def apply_mask_from_pool(devices: list[Device], mask_pool: list[dict], dropout_correlation_table: np.ndarray):
+    """Apply a randomly selected mask from the pool to the devices and construct correlation matrix."""
+    selected_indices = random.sample(range(len(mask_pool)), k=len(devices))
+    selected_mask = [mask_pool[i] for i in selected_indices]
+
     for device, mask in zip(devices, selected_mask):
-        device.different_drop_rate_masks = mask.copy() # {drop_rate: {layer_name: mask_tensor}}
+        device.different_drop_rate_masks = mask.copy()
+
+    # Construct a new dropout correlation table
+    new_dropout_correlation_table = np.zeros((len(devices), len(devices)))
+    for i in range(len(devices)):
+        for j in range(i + 1, len(devices)):
+            corr = dropout_correlation_table[selected_indices[i], selected_indices[j]]
+            new_dropout_correlation_table[i, j] = corr
+            new_dropout_correlation_table[j, i] = corr
+
+    return new_dropout_correlation_table
 
 
 

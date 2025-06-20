@@ -1,121 +1,85 @@
 from utils.device import Device
 from utils.edge_server import EdgeServer
-from utils.dropout import cal_number_of_weights, update_group_cmn_pvt_part
-import torch
-from utils.cost import cal_group_cost, device_bw_cost
+from utils.cost import single_device_cost
+from utils.dropout import cal_number_of_weights
+import numpy as np
 
-def Phase_3(edge_servers: list[EdgeServer], devices: list[Device], args):
-    # Construct the dropout mask for each device
-    for edge_server in edge_servers:
-        # Fix: edge_server.groups should be edge_server.group_set
-        for group in edge_server.group_set:
-            change = True
-            # Repeatedly optimize dropout rates
-            while change:
-                change = False
-                # Keep increasing dropout rate of device with highest bandwidth cost
-                while True:
-                    result, selected_device = stage_1(group=group, args=args)
-                    if result:
-                        pass
-                    else:
-                        break
-                # Optimize dropout rates of remaining devices
-                if selected_device:
-                    change = stage_2(selected_device=selected_device, group=group, args=args)
 
-def stage_1(group: list[Device], args):
-    old_cost = cal_group_cost(group, args)
-    max_bw_cost = float('-inf')
-    selected_device = None
-    
-    # Find device with highest bandwidth cost
-    for device in group:
-        device_cost = device_bw_cost(device, args)
-        if device_cost > max_bw_cost:
-            max_bw_cost = device_cost
-            selected_device = device
+def Phase_3(args, edge_servers: list[EdgeServer], devices: list[Device]):
+    step_range = round(args.max_drop_rate * 10)
+    dropout_rate_sets = [round(i * 0.1, 1) for i in range(int(step_range) + 1)]
 
-    if not selected_device:
-        return False, None
+    for e in edge_servers:
+        for g in e.group_set:
+            undone_devices = set(g)
+            while undone_devices:
+                # Select the device k with the highest cost (bw + comp + dropout)
+                max_cost = float('-inf')
+                selected_device = None
+                for d in undone_devices:
+                    # Calculate the cost of the device
+                    cost = single_device_cost(d, args)
+                    if cost > max_cost:
+                        max_cost = cost
+                        selected_device = d
 
-    # Check if increasing dropout rate reduces total cost
-    new_drop_rate = round(selected_device.drop_rate + 0.1, 1)  # Round to 1 decimal place
-    if new_drop_rate <= args.max_drop_rate:
-        selected_device.drop_rate = new_drop_rate
-        selected_device.drop_mask = selected_device.different_drop_rate_masks[new_drop_rate]
-        update_group_cmn_pvt_part(group)
-        new_cost = cal_group_cost(group, args)
+                # Calculate the DACI of each drop rate in the dropout_rate_sets for the selected device
+                daci_list = []
+                for drop_rate in dropout_rate_sets:
+                    daci = DACI(selected_device, e, g, drop_rate, args)
+                    daci_list.append(daci)
 
-        if new_cost < old_cost:
-            return True, selected_device
-        else:
-            # Revert changes if cost doesn't decrease
-            selected_device.drop_rate = round(selected_device.drop_rate - 0.1, 1)
-            selected_device.drop_mask = selected_device.different_drop_rate_masks[selected_device.drop_rate]
-            update_group_cmn_pvt_part(group)
-    
-    return False, selected_device
+                # Select the drop rate with the lowest DACI
+                min_daci = min(daci_list)
+                selected_drop_rate = dropout_rate_sets[daci_list.index(min_daci)]
 
-def stage_2(selected_device: Device, group: list[Device], args):
-    change = False
-    # Sort remaining devices by data quantity in descending order
-    remaining_devices = [d for d in group if d != selected_device]
-    remaining_devices.sort(key=lambda x: x.data_quantity, reverse=True)
-    
-    for device in remaining_devices:
-        if device.drop_rate >= args.max_drop_rate:
-            continue
-        # Get list of valid dropout rates to check
-        step_range = args.max_drop_rate * 10
-        dropout_rates = [round(i * 0.1, 1) for i in range(int(device.drop_rate*10)+1, int(step_range) + 1)]
-        
-        # Calculate DCMI for each dropout rate
-        max_dcmi = float('-inf')
-        best_rate = None
-        for rate in dropout_rates:
-            candidate_mask = device.different_drop_rate_masks[rate]
-            dcmi = DCMI(candidate_mask, selected_device.drop_mask, rate)
-            if dcmi > max_dcmi:
-                max_dcmi = dcmi
-                best_rate = rate
+                # Update the drop rate of the selected device
+                selected_device.drop_rate = selected_drop_rate
+                selected_device.drop_mask = selected_device.different_drop_rate_masks[selected_drop_rate]
 
-        # Try each dropout rate in order of descending DCMI
-        old_cost = cal_group_cost(group, args)
-        prev_rate = device.drop_rate
-        
-        # Try new dropout rate
-        device.drop_rate = best_rate
-        device.drop_mask = device.different_drop_rate_masks[best_rate]
-        update_group_cmn_pvt_part(group)
-        
-        new_cost = cal_group_cost(group, args)
+                # Update the undone_devices
+                undone_devices.remove(selected_device)
             
-        if new_cost < old_cost:
-            change = True
-        else:
-            # Revert changes if cost doesn't decrease
-            device.drop_rate = prev_rate
-            device.drop_mask = device.different_drop_rate_masks[prev_rate]
-            update_group_cmn_pvt_part(group)
-                
-    return change
 
-def DCMI(mask_a: dict[str, torch.Tensor], mask_b: dict[str, torch.Tensor], rate: float):
-    overlap = {}
-    union = {}
-    for layer_name, mask in mask_a.items():
-        if isinstance(mask, torch.Tensor):
-            overlap[layer_name] = mask_a[layer_name] * mask_b[layer_name]
-            union[layer_name] = mask_a[layer_name] + mask_b[layer_name]
+            
 
-    overlap_weights = cal_number_of_weights(overlap)
-    union_weights = cal_number_of_weights(union)
+def DACI(device: Device, edge_server: EdgeServer, group: list[Device], drop_rate: float, args):
+    group_size = len(group)
+    cr_sum = 0
+    target_mask = device.different_drop_rate_masks[drop_rate]
 
-    return rate * (overlap_weights / union_weights) if union_weights > 0 else 0
+    for device_i in group:
+        CR_i = device_i.cmn_rate / (device_i.cmn_rate + device_i.pvt_rate)
+        overlap = {}
+        for layer_name, mask in target_mask.items():
+            overlap_mask = mask.clone()
+            for d in group:
+                overlap_mask = overlap_mask * d.drop_mask[layer_name]
+            overlap[layer_name] = overlap_mask
+        numerator = cal_number_of_weights(overlap)
+        denominator = cal_number_of_weights(device_i.drop_mask)
+        cr_sum += np.abs(CR_i - numerator / denominator)
+        
+
+    common_part_ratio_cost = cr_sum / group_size
 
 
-def check_phase_3_feasibility(edge_servers: list[EdgeServer], args):
+    # Calculate dropout cost for other devices
+    dropout_cost = 0
+
+    for device_i in group:
+        if device_i != device:
+            dropout_cost += (device_i.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * (1 / (1 - device_i.drop_rate)))
+
+    
+    # Calculate dropout cost for the target device under the new drop rate
+    dropout_cost += (device.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * (1 / (1 - drop_rate)))
+    dropout_cost = dropout_cost / group_size
+
+    # print(f"({common_part_ratio_cost + dropout_cost}, {common_part_ratio_cost}, {dropout_cost}) at drop_rate {drop_rate}")
+    return common_part_ratio_cost + dropout_cost
+
+def check_phase_3_feasibility(edge_servers: list[EdgeServer]):
     print("\nPhase 3 Feasibility Check:")
     for i, edge_server in enumerate(edge_servers):
         print(f"\nEdge Server {i}:")
@@ -123,4 +87,3 @@ def check_phase_3_feasibility(edge_servers: list[EdgeServer], args):
             print("\nGroup:")
             for device in group:
                 print(f"  Device {device.id}: dropout rate = {device.drop_rate}")
-

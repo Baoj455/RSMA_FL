@@ -11,7 +11,7 @@ def args_parser():
     parser.add_argument('--num_edge_steps', type=int, default=3, help="rounds of edge every per global aggregation")
     # federated arguments
     parser.add_argument('--epochs', type=int, default=10, help="rounds of training")
-    parser.add_argument('--num_users', type=int, default=150, help="number of users: K")
+    parser.add_argument('--num_users', type=int, default=90, help="number of users: K") #[30, 60, 90, 150, 180], 10 per cell
     parser.add_argument('--local_ep', type=int, default=5, help="the number of local epochs: E")
     parser.add_argument('--local_bs', type=int, default=10, help="local batch size: B")
     parser.add_argument('--bs', type=int, default=128, help="test batch size")
@@ -48,15 +48,16 @@ def args_parser():
     parser.add_argument('--sim', action='store_true', help='simulation mode')
     parser.add_argument('--debug', action='store_true', default=False, help='debug mode')
     # thresholds
-    parser.add_argument('--data_class_threshold', type=float, default=0.03, help='data class constraint')
+    parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=10000, help='minimum data quantity')
-    parser.add_argument('--data_balance_threshold', type=int, default=1000, help='maximum data quantity difference')
+    parser.add_argument('--data_balance_threshold', type=int, default=3000, help='maximum data quantity difference')
     parser.add_argument('--max_group_size', type=int, default=4, help='maximum group size')
     parser.add_argument('--max_drop_rate', type=float, default=0.4, help='maximum dropout rate')
-    parser.add_argument('--time_threshold', type=float, default=2, help='time threshold') #range (2~10)
+    parser.add_argument('--time_threshold', type=float, default=10, help='time threshold') #range (2~10)
+    parser.add_argument('--dropout_penalty', type=float, default=40, help='dropout penalty')
 
     # communication parameters
-    parser.add_argument('--total_power_budget', type=int, default=100, help='total power budget')
+    parser.add_argument('--total_power_budget', type=int, default=50, help='total power budget')
     parser.add_argument('--power_ratio', type=float, default=0.4, help='common part power ratio')
     parser.add_argument('--noise_power', type=float, default=8.004e-14, help='noise power (k*T*B where k=1.38e-23, T=290K, B=20MHz)')
     parser.add_argument('--quantization_bit', type=int, default=32, help='quantization bit')

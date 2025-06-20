@@ -59,7 +59,6 @@ def mnist_mix(dataset, num_users, num_cells, edge_server_coverage): # Modified i
 
     labels = dataset.targets.numpy()
     num_classes = len(np.unique(labels))
-    total_data = len(dataset)
 
     # Step 1: Class-wise index map, shuffle & split to each cell
     class_indices = {i: np.where(labels == i)[0] for i in range(num_classes)}
@@ -73,50 +72,49 @@ def mnist_mix(dataset, num_users, num_cells, edge_server_coverage): # Modified i
         for i in range(num_cells):
             cell_class_data[i].extend(splits[i].tolist())
 
-    # Step 3: Per-cell non-IID device shard assignment
+    # Step 3: Per-cell Dirichlet device-class assignment
     dict_users = {i: np.array([], dtype='int64') for i in range(num_users)}
     assigned_devices = set()
-
+    
     for cell_id in range(num_cells):
-        data_idxs = np.array(cell_class_data[cell_id])
-        labels_cell = labels[data_idxs]
-        idxs_labels = np.vstack((data_idxs, labels_cell))
-        idxs_labels = idxs_labels[:, idxs_labels[1, :].argsort()]
-        sorted_idxs = idxs_labels[0, :]
-
         covered_devices = edge_server_coverage[cell_id]
         unassigned_devices = [d for d in covered_devices if d not in assigned_devices]
         if not unassigned_devices:
             continue
 
-        # Shard-wise split
-        device_shard_count = np.random.zipf(a=3, size=len(unassigned_devices))
-        # Calculate total number of shards needed based on device_shard_count
-        total_shards = sum(device_shard_count)
-        base_size = len(sorted_idxs) // total_shards
-        remainder = len(sorted_idxs) % total_shards
-        
-        # Create shards of approximately equal size
-        shard_sizes = [base_size + 1 if i < remainder else base_size for i in range(total_shards)]
-        
-        shards = []
-        start = 0
-        for size in shard_sizes:
-            end = start + size
-            shards.append(sorted_idxs[start:end])
-            start = end
-            
-        # Assign shards to devices based on device_shard_count
-        shard_pool = list(range(len(shards)))
-        for dev_idx, dev in enumerate(unassigned_devices):
-            num_shards_for_dev = device_shard_count[dev_idx]
-            if len(shard_pool) < num_shards_for_dev:
-                break  # Not enough shards left to allocate
-                
-            selected = np.random.choice(shard_pool, num_shards_for_dev, replace=False)
-            shard_pool = list(set(shard_pool) - set(selected))
-            dict_users[dev] = np.concatenate([shards[s] for s in selected])
-            assigned_devices.add(dev)
+        num_dev = len(unassigned_devices)
+        dev_data = {d: [] for d in unassigned_devices}
+
+        # 對每個 class 分配 Dirichlet 比例
+        for cls in range(num_classes):
+            cls_indices = [i for i in cell_class_data[cell_id] if labels[i] == cls]
+            if not cls_indices:
+                continue
+            cls_indices = np.array(cls_indices)
+            np.random.shuffle(cls_indices)
+
+
+            alpha = 0.3
+            proportions = np.random.dirichlet([alpha] * num_dev)
+            sample_counts = (proportions * len(cls_indices)).astype(int)
+
+            # 修正總數不一致
+            while sample_counts.sum() < len(cls_indices):
+                sample_counts[np.argmin(sample_counts)] += 1
+            while sample_counts.sum() > len(cls_indices):
+                sample_counts[np.argmax(sample_counts)] -= 1
+
+            # 切資料並分配
+            start = 0
+            for i, d in enumerate(unassigned_devices):
+                count = sample_counts[i]
+                dev_data[d].extend(cls_indices[start:start + count])
+                start += count
+
+        # 最後整理每個 device 的 index
+        for d in unassigned_devices:
+            dict_users[d] = np.array(dev_data[d])
+            assigned_devices.add(d)
 
 
     # Check disjoint

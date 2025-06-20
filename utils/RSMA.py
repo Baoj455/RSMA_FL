@@ -2,6 +2,7 @@ import numpy as np
 from utils.options import args_parser
 from utils.edge_server import EdgeServer
 from utils.device import Device
+from utils.dropout import update_group_cmn_pvt_part
 
 # def calculate_pvt_precoder(device: Device): # MRT precoder design 先不用
 #     # Calculate conjugate of channel gain for Maximum Ratio Transmission (MRT)
@@ -91,8 +92,7 @@ def cal_pvt_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     else:
         SINR = received_power / total_interference
     
-    # Map SINR to rate
-    return rate_mapping(SINR)
+    return np.log2(1 + SINR)
 
 def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[EdgeServer], args): 
     # Get channel gain for current edge server
@@ -122,27 +122,21 @@ def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     else:
         SINR = received_power / total_interference
     
-    # Map SINR to rate
-    device.cmn_rate = rate_mapping(SINR)
+    device.cmn_rate = np.log2(1 + SINR)
     return device.cmn_rate
 
 def power_allocation(edge_servers: list[EdgeServer], args):
-    # Calculate total number of devices across all edge servers
-    total_devices = sum(len(edge_server.devices) for edge_server in edge_servers)
-    
-    # Calculate power per device
-    power_per_device = args.total_power_budget / total_devices
-    
+    # power allocation for all edge servers
     for edge_server in edge_servers:
-        for group_idx, group in enumerate(edge_server.group_set):
-            if not group:  # Skip empty groups
-                continue
-                
+        total_devices = len(edge_server.devices)
+        power_per_device = args.total_power_budget / total_devices
+    
+        for group in edge_server.group_set:
             if len(group) == 1:
-                # Single device case - allocate all power to private stream
-                device = group[0]
-                device.pvt_pow = power_per_device
-                device.cmn_pow = 0
+                    # Single device case - allocate all power to private stream
+                    device = group[0]
+                    device.pvt_pow = power_per_device
+                    device.cmn_pow = 0
             else:
                 # Multiple devices case - split power between common and private streams
                 group_power = power_per_device * len(group)
@@ -157,11 +151,10 @@ def power_allocation(edge_servers: list[EdgeServer], args):
                     device.pvt_pow = private_power_per_device
                     device.cmn_pow = common_power  # All devices in group share common power
 
-def update_server_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
-    # power allocation
-    power_allocation(edge_servers, args)
 
-    # precoder design
+    
+
+def update_server_transmission_rate(edge_server: EdgeServer, edge_servers: list[EdgeServer], args):
     # Put all channel into a big matrix H for Zero-forcing
     for group in edge_server.group_set:
         H = []
@@ -219,33 +212,43 @@ def zero_forcing_precoder(H):
     P_zf = np.array(P_zf).T # shape = (2,4)
     return P_zf
 
-def rate_mapping(SINR_linear):
-    """
-    Map SINR to achievable rate based on modulation and coding schemes.
-    Returns rate in bits per second.
-    """
-    if SINR_linear <= 0:
-        return 0.0
-    
-    SINR_dB = 10 * np.log10(SINR_linear)
 
-    if SINR_dB < 0:
-        return 1 * 0.5 * 1e6   # BPSK 1/2
-    elif SINR_dB < 3:
-        return 1 * 0.75 * 1e6  # BPSK 3/4
-    elif SINR_dB < 6:
-        return 2 * 0.5 * 1e6   # QPSK 1/2
-    elif SINR_dB < 9:
-        return 2 * 0.75 * 1e6  # QPSK 3/4
-    elif SINR_dB < 12:
-        return 4 * 0.5 * 1e6   # 16QAM 1/2
-    elif SINR_dB < 15:
-        return 4 * 0.75 * 1e6  # 16QAM 3/4
-    elif SINR_dB < 18:
-        return 6 * 2/3 * 1e6   # 64QAM 2/3
-    elif SINR_dB < 21:
-        return 6 * 3/4 * 1e6   # 64QAM 3/4
-    elif SINR_dB < 24:
-        return 8 * 3/4 * 1e6   # 256QAM 3/4
-    else:
-        return 8 * 5/6 * 1e6   # 256QAM 5/6
+def system_update(edge_servers: list[EdgeServer], args):
+    # Update transmission rate and group parameters
+    power_allocation(edge_servers, args)
+    for edge_server in edge_servers:
+        update_server_transmission_rate(edge_server, edge_servers, args)
+        for group in edge_server.group_set:
+            update_group_cmn_pvt_part(group)
+
+# def rate_mapping(SINR_linear):
+#     """
+#     Map SINR to achievable rate based on modulation and coding schemes.
+#     Returns rate in bits per second.
+#     """
+#     if SINR_linear <= 0:
+#         return 0.0
+    
+#     SINR_dB = 10 * np.log10(SINR_linear)
+#     print(f"SINR_dB: {SINR_dB}")
+
+#     if SINR_dB < 0:
+#         return 1 * 0.5 * 1e6   # BPSK 1/2
+#     elif SINR_dB < 3:
+#         return 1 * 0.75 * 1e6  # BPSK 3/4
+#     elif SINR_dB < 6:
+#         return 2 * 0.5 * 1e6   # QPSK 1/2
+#     elif SINR_dB < 9:
+#         return 2 * 0.75 * 1e6  # QPSK 3/4
+#     elif SINR_dB < 12:
+#         return 4 * 0.5 * 1e6   # 16QAM 1/2
+#     elif SINR_dB < 15:
+#         return 4 * 0.75 * 1e6  # 16QAM 3/4
+#     elif SINR_dB < 18:
+#         return 6 * 2/3 * 1e6   # 64QAM 2/3
+#     elif SINR_dB < 21:
+#         return 6 * 3/4 * 1e6   # 64QAM 3/4
+#     elif SINR_dB < 24:
+#         return 8 * 3/4 * 1e6   # 256QAM 3/4
+#     else:
+#         return 8 * 5/6 * 1e6   # 256QAM 5/6

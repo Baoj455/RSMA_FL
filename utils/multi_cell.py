@@ -64,11 +64,13 @@ def compute_channel_gain(association_map, num_antennas):
     for info in association_map:
         device_gains = {}     
         for idx_edge, edge_id in enumerate(info['connected_edge_server_ids']):
-            # Shadowing per device-edge pair
+            # small-scale fading
             shadowing = 10 ** (np.random.normal(0, 1) / 10)
-            # Path loss with correct parentheses
-            PL = 10 ** ((50 + 15 * math.log10(info['distances'][idx_edge])) / 10)
+            # Path loss
+            PL = 10 ** ((50 + 25 * math.log10(info['distances'][idx_edge])) / 10)
             loss = np.sqrt(PL * shadowing)  # Total loss caused by path loss and shadowing
+
+            # channel gain
             g_k = np.random.normal(0, 1, num_antennas) + 1j * np.random.normal(0, 1, num_antennas)  # Small-scale fading
             h_k = g_k / loss  # Channel gain
             device_gains[edge_id] = h_k

@@ -24,11 +24,10 @@ def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], associa
         data_class_bias = 0
 
         for j in range(len(class_proportions)):
-            if edge_servers[i].get_data_class_list(args)[j] == 0:
-                data_class_bias += 1
-            else:
-                if np.abs(data_class_list[j]/total_data - class_proportions[j]) > args.data_class_threshold:
-                    data_class_bias += np.abs(data_class_list[j]/total_data - class_proportions[j])
+            if total_data == 0:
+                data_class_bias += class_proportions[j]
+            elif np.abs(data_class_list[j]/total_data - class_proportions[j]) > args.data_class_threshold:
+                data_class_bias += np.abs(data_class_list[j]/total_data - class_proportions[j])
                 
         if data_class_bias >= max_data_class_bias:
             max_data_class_bias = data_class_bias
@@ -67,13 +66,22 @@ def select_device(args,
                   correlation_tables: list[np.ndarray]):
 
     # Get all candidate devices and their DCIs
-    candidate_devices = []
     min_dci = float('inf')
     selected_device = None
+
+    # get the max and min channel strength for normalization
+    max_channel_strength = 0
+    min_channel_strength = float('inf')
+    for device in devices:
+        if edge_server_id in device.connected_edge_server_ids:
+            max_channel_strength = max(max_channel_strength, np.linalg.norm(device.channel_gain[edge_server_id])**2)
+            min_channel_strength = min(min_channel_strength, np.linalg.norm(device.channel_gain[edge_server_id])**2)
+
+
     
     for device in devices:
         if device.selected == -1 and edge_server_id in device.connected_edge_server_ids:
-            dci = DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables)
+            dci = DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables, max_channel_strength, min_channel_strength)
             if dci < min_dci:
                 min_dci = dci
                 selected_device = device
@@ -102,32 +110,26 @@ def select_device(args,
 def DCI(args, device: Device, edge_server: EdgeServer, 
         num_classes: int, 
         class_proportions: list[float], 
-        correlation_tables: list[np.ndarray]) -> float:
+        correlation_tables: list[np.ndarray],
+        max_channel_strength: float,
+        min_channel_strength: float) -> float:
     
     data_quantity_device = device.data_quantity
 
-    psi = 0
+    data_class_bias = 0
 
     for i in range(num_classes):
         # Calculate total data for this class after adding device
         total_class_data = device.data_class_list[i] + edge_server.get_data_class_list(args)[i]
         total_data = data_quantity_device + edge_server.get_total_data_quantity()
-        
-        # If no data for this class, set maximum penalty
-        if total_class_data == 0:
-            delta_i = 1
-        else:
-            # Calculate proportion difference from target
-            actual_proportion = total_class_data / total_data
-            delta_i = np.abs(actual_proportion - class_proportions[i])
-            
-            # If within threshold, no penalty
-            if delta_i < args.data_class_threshold:
-                delta_i = 0
 
-        psi += delta_i
-    
-    psi = psi / num_classes
+        if total_data == 0:
+            data_class_bias += class_proportions[i]
+        elif np.abs(total_class_data/total_data - class_proportions[i]) > args.data_class_threshold:
+            data_class_bias += np.abs(total_class_data/total_data - class_proportions[i])
+
+    data_class_bias = data_class_bias / num_classes
+
 
     if len(edge_server.devices) == 0:
         average_correlation = 0
@@ -135,17 +137,19 @@ def DCI(args, device: Device, edge_server: EdgeServer,
         average_correlation = 0
         for i in edge_server.devices:
             if i.id == device.id:
-                continue
+                raise ValueError("Device id should not be in the edge server")
             average_correlation += correlation_tables[edge_server.id][i.id][device.id]
         average_correlation = average_correlation / len(edge_server.devices)
 
-    channel_quality = np.log10(1 / np.linalg.norm(device.channel_gain[edge_server.id])**2)
-    # print(f"psi: {psi}")
-    # print(f"average_correlation: {average_correlation}")
-    # print(f"Channel quality (log path loss): {channel_quality}")
-    dci = 30 * (psi + average_correlation) + channel_quality
+    normalized_channel_strength = (np.linalg.norm(device.channel_gain[edge_server.id])**2 - min_channel_strength) / (max_channel_strength - min_channel_strength)
 
-    return dci
+
+    # print(f"Data class bias: {data_class_bias}")
+    # print(f"Average correlation: {average_correlation}")
+    # print(f"Normalized channel strength: {normalized_channel_strength}")
+    # print(f"DCI: {data_class_bias * average_correlation * normalized_channel_strength}")
+
+    return data_class_bias * average_correlation * normalized_channel_strength
 
 def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
     for i in range(len(edge_servers)):
