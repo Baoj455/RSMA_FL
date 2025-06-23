@@ -44,7 +44,7 @@ def args_parser():
     parser.add_argument('--verbose', action='store_true', help='verbose print')
     parser.add_argument('--seed', type=int, default=1, help='random seed (default: 1)')
     parser.add_argument('--num_workers', type=int, default=12, help='number of workers')
-    parser.add_argument('--num_runs', type=int, default=300, help='number of runs')
+    parser.add_argument('--num_runs', type=int, default=200, help='number of runs')
     parser.add_argument('--sim', action='store_true', help='simulation mode')
     parser.add_argument('--debug', action='store_true', default=False, help='debug mode')
     # thresholds
