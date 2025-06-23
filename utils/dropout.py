@@ -118,8 +118,8 @@ def create_mask_pool(args, mask_pool_size=10):
     filepath_dropout_correlation_table = f'dropout_correlation_table_{args.model}_{args.dataset}_{mask_pool_size}.pt'
 
     if os.path.exists(filepath_mask_pool) and os.path.exists(filepath_dropout_correlation_table):
-        mask_pool = torch.load(filepath_mask_pool)
-        dropout_correlation_table = torch.load(filepath_dropout_correlation_table)
+        mask_pool = torch.load(filepath_mask_pool, weights_only=False)
+        dropout_correlation_table = torch.load(filepath_dropout_correlation_table, weights_only=False)
         print(f"Loaded mask pool from {filepath_mask_pool}")
         print(f"Loaded dropout correlation table from {filepath_dropout_correlation_table}")
         return mask_pool, dropout_correlation_table
