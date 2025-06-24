@@ -2,26 +2,12 @@ from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
 from Baseline.GBA import GBA
+from Baseline.SGG import SGG
+from Baseline.CDC import CDC
 from utils.dropout import create_mask_pool, apply_mask_from_pool
-from utils.cost import cal_group_bw_cost, cal_group_comp_cost, cal_group_drop_rate_cost
 import torch
-import pandas as pd
-import os
-from tqdm import tqdm
 
-from utils.options import args_parser
-from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
-from models.model_dataset_selection import Model_Dataset
-from Algorithm.Phase_1 import Phase_1, check_phase_1_feasibility
-from Algorithm.Phase_2 import Phase_2, check_phase_2_feasibility
-from Algorithm.Phase_3 import Phase_3, check_phase_3_feasibility
-from Algorithm.Phase_4 import Phase_4, check_phase_4_feasibility
-from utils.dropout import create_mask_pool, apply_mask_from_pool
-from utils.cost import cal_group_bw_cost, cal_group_comp_cost, cal_group_drop_rate_cost
-import torch
-import pandas as pd
-import os
-from tqdm import tqdm
+
 
 args = args_parser()
 args.device = torch.device('cuda:{}'.format(args.gpu) if torch.cuda.is_available() and args.gpu != -1 else 'cpu')
@@ -70,6 +56,9 @@ else:
 
 # Execute algorithm phases
 GBA(devices, edge_servers, class_proportions, args)
+# SGG(edge_servers, args)
+CDC(edge_servers, 0.5, correlation_tables, args)
 for edge_server in edge_servers:
-    device_ids = [device.id for device in edge_server.devices]
-    print(f"Edge server {edge_server.id}: selected {len(device_ids)} devices: {device_ids}")
+    print(f"Edge server {edge_server.id}: selected {len(edge_server.devices)} devices")
+    for group_idx, group in enumerate(edge_server.group_set):
+        print(f"Edge server {edge_server.id}: group {group_idx}: {[device.id for device in group]} devices")
