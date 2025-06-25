@@ -1,10 +1,7 @@
 from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
-from Algorithm.Phase_1 import Phase_1
-from Algorithm.Phase_2 import Phase_2
-from Algorithm.Phase_3 import Phase_3
-from Algorithm.Phase_4 import Phase_4
+from Algorithm.MDSGD import MDSGD
 from utils.dropout import create_mask_pool, apply_mask_from_pool
 from utils.cost import cal_system_cost
 import torch
@@ -15,73 +12,73 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
 import copy
 import traceback
+from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
 
 
 # Run for command line: python main_algo_time_threshold.py --sim --num_workers=10
 
 
-def single_run(args, time_threshold, mask_pool, dropout_correlation_table_pool):
-    
-    """Execute a single run for a given time threshold"""
-    args = copy.deepcopy(args)
-    # Set time threshold for this run
-    args.time_threshold = time_threshold
+def single_run(args, time_threshold, mask_pool, dropout_correlation_table_pool, base_seed=0):
+    algo_list = [
+        ('MDSGD', MDSGD),
+        ('baseline1', baseline1),
+        ('baseline2', baseline2),
+        ('baseline3', baseline3),
+        ('baseline4', baseline4),
+    ]
+    results = {}
+    for algo_name, algo_func in algo_list:
+        # Set same seed
+        import random, numpy as np, torch
+        seed = base_seed  # You can adjust the seed based on run id
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
 
-    # System initialization
-    association_map, correlation_tables = initialize_system(
-        args.num_users, args.num_cells, args.cell_radius, args.num_antennas
-    )
+        # Reinitialize the environment
+        args_copy = copy.deepcopy(args)
+        args_copy.time_threshold = time_threshold
+        association_map, correlation_tables = initialize_system(
+            args_copy.num_users, args_copy.num_cells, args_copy.cell_radius, args_copy.num_antennas
+        )
+        edge_servers, edge_server_coverage = initialize_edge_servers(
+            args_copy.num_cells, args_copy, association_map
+        )
+        net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(
+            args_copy, edge_server_coverage
+        )
+        class_proportions = initialize_global_class_proportions(dataset_train)
+        devices = initialize_devices(
+            args_copy.num_users, dict_users, dataset_train, association_map, net_glob_fed, args_copy
+        )
+        if args_copy.sim:
+            dropout_correlation_table = apply_mask_from_pool(devices, mask_pool, dropout_correlation_table_pool)
+        else:
+            dropout_correlation_table = None
 
-    edge_servers, edge_server_coverage = initialize_edge_servers(
-        args.num_cells, args, association_map
-    )
+        # Execute the corresponding algorithm
+        algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table)
+        communication_cost, computation_cost, drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args_copy)
 
-    # Model and dataset initialization
-    net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(
-        args, edge_server_coverage
-    )
-    class_proportions = initialize_global_class_proportions(dataset_train)
+        total_drop_rate = 0
+        total_devices = 0
+        for device in devices:
+            if device.selected != -1:
+                total_drop_rate += device.drop_rate
+                total_devices += 1
+        avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
 
-    devices = initialize_devices(
-        args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args
-    )
+        results[algo_name] = {
+            'communication_cost': communication_cost,
+            'computation_cost': computation_cost,
+            'drop_rate_cost': drop_rate_cost,
+            'total_cost': system_cost,
+            'avg_drop_rate': avg_drop_rate
+        }
+    return results
 
-    # Handle mask application based on simulation mode
-    if args.sim:
-        dropout_correlation_table = apply_mask_from_pool(devices, mask_pool, dropout_correlation_table_pool)
-    else:
-        dropout_correlation_table = None
-
-    # Execute algorithm phases
-    Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
-    Phase_2(args, edge_servers, association_map, correlation_tables, dropout_correlation_table)
-    Phase_3(args, edge_servers, devices)
-    Phase_4(devices, edge_servers, class_proportions.tolist(), correlation_tables,args)
-
-    # Calculate system costs
-    system_communication_cost = 0
-    system_computation_cost = 0
-    system_drop_rate_cost = 0
-    system_communication_cost, system_computation_cost, system_drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args)
-    
-    total_drop_rate = 0
-    total_devices = 0
-    for device in devices:
-        if device.selected != -1:
-            total_drop_rate += device.drop_rate
-            total_devices += 1
-    avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
-
-    return {
-        'communication_cost': system_communication_cost,
-        'computation_cost': system_computation_cost,
-        'drop_rate_cost': system_drop_rate_cost,
-        'total_cost': system_cost,
-        'time_threshold': time_threshold,
-        'avg_drop_rate': avg_drop_rate
-    }
-
-    
 
 def main():
     args = args_parser()
@@ -109,7 +106,7 @@ def main():
         success_count = 0
         
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(single_run, args, time_threshold, mask_pool, dropout_correlation_table_pool) for _ in range(400)]
+            futures = [executor.submit(single_run, args, time_threshold, mask_pool, dropout_correlation_table_pool, base_seed=i) for i in range(400)]
             
             with tqdm(total=num_runs, desc="Processing runs") as pbar:
                 for future in as_completed(futures):
@@ -129,28 +126,33 @@ def main():
                                 f.cancel()
                         break
 
-
-
-
         # Calculate averages
         print(f"Success count: {success_count}")
-        avg_communication_cost = sum(result['communication_cost'] for result in threshold_results) / success_count
-        avg_computation_cost = sum(result['computation_cost'] for result in threshold_results) / success_count
-        avg_drop_rate_cost = sum(result['drop_rate_cost'] for result in threshold_results) / success_count
-        avg_total_cost = sum(result['total_cost'] for result in threshold_results) / success_count
-        avg_drop_rate = sum(result['avg_drop_rate'] for result in threshold_results) / success_count
+        for algo in ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']:
+            avg_communication_cost = sum(result[algo]['communication_cost'] for result in threshold_results) / success_count
+            avg_computation_cost = sum(result[algo]['computation_cost'] for result in threshold_results) / success_count
+            avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in threshold_results) / success_count
+            avg_total_cost = sum(result[algo]['total_cost'] for result in threshold_results) / success_count
+            avg_drop_rate = sum(result[algo]['avg_drop_rate'] for result in threshold_results) / success_count
 
-        all_results.append({
-            'time_threshold': time_threshold,
-            'avg_communication_cost': avg_communication_cost,
-            'avg_computation_cost': avg_computation_cost,
-            'avg_drop_rate_cost': avg_drop_rate_cost,
-            'avg_total_cost': avg_total_cost,
-            'avg_drop_rate': avg_drop_rate
-        })
+            all_results.append({
+                'algo': algo,
+                'time_threshold': time_threshold,
+                'avg_communication_cost': avg_communication_cost,
+                'avg_computation_cost': avg_computation_cost,
+                'avg_drop_rate_cost': avg_drop_rate_cost,
+                'avg_total_cost': avg_total_cost,
+                'avg_drop_rate': avg_drop_rate
+            })
 
     # Save results to Excel
     results_df = pd.DataFrame(all_results)
+
+    # Sort the results by algorithm and time threshold
+    algo_order = ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']
+    results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
+    results_df = results_df.sort_values(by=['algo', 'time_threshold'])
+
     output_dir = 'results'
     os.makedirs(output_dir, exist_ok=True)
     results_df.to_excel(os.path.join(output_dir, 'system_costs_time_threshold.xlsx'), index=False)

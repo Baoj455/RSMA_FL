@@ -4,6 +4,7 @@ from models.model_dataset_selection import Model_Dataset
 from Baseline.GBA import GBA
 from Baseline.SGG import SGG
 from Baseline.CDC import CDC
+from Baseline.WRDD import WRDD
 from utils.dropout import create_mask_pool, apply_mask_from_pool
 import torch
 
@@ -58,7 +59,15 @@ else:
 GBA(devices, edge_servers, class_proportions, args)
 # SGG(edge_servers, args)
 CDC(edge_servers, 0.5, correlation_tables, args)
+# for edge_server in edge_servers:
+#     print(f"\nEdge Server {edge_server.id}:")
+#     for group_idx, group in enumerate(edge_server.group_set):
+#         print(f"  Group {group_idx}:")
+#         for device in group:
+#             print(f"    Device {device.id}: common rate = {device.cmn_rate}, private rate = {device.pvt_rate}")
+
+WRDD(edge_servers, devices, args)
 for edge_server in edge_servers:
     print(f"Edge server {edge_server.id}: selected {len(edge_server.devices)} devices")
     for group_idx, group in enumerate(edge_server.group_set):
-        print(f"Edge server {edge_server.id}: group {group_idx}: {[device.id for device in group]} devices")
+        print(f"Edge server {edge_server.id}: group {group_idx}: {[device.id for device in group]} devices, group dropout rate: {group[0].drop_rate}")
