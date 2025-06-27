@@ -1,10 +1,7 @@
 from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
-from Algorithm.Phase_1 import Phase_1
-from Algorithm.Phase_2 import Phase_2
-from Algorithm.Phase_3 import Phase_3
-from Algorithm.Phase_4 import Phase_4
+from Algorithm.MDSGD import MDSGD
 from utils.dropout import create_mask_pool, apply_mask_from_pool
 from utils.cost import cal_system_cost
 import torch
@@ -15,73 +12,81 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
 import copy
 import traceback
+from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
+import random, numpy as np, torch
+
+# Run for command line: python main_algo_dropout_penalty.py --sim --num_workers=10 --num_runs=
 
 
-# Run for command line: python main_algo_dropout_penalty.py --sim --num_workers=10
-
-
-def single_run(args, dropout_penalty, mask_pool, dropout_correlation_table_pool):
+def single_run(args, dropout_penalty, mask_pool, dropout_correlation_table_pool, base_seed=0):
+    algo_list = [
+        ('MDSGD', MDSGD),
+        ('SGC+CADD', baseline1),
+        ('CDC+CADD', baseline2),
+        ('SGC+WRDD', baseline3),
+        ('CDC+WRDD', baseline4),
+    ]
+    results = {}
     
-    """Execute a single run for a given dropout penalty"""
-    args = copy.deepcopy(args)
-    # Set dropout penalty for this run
-    args.dropout_penalty = dropout_penalty
+    # Set same seed
+    seed = base_seed  # You can adjust the seed based on run id
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-    # System initialization
+    # Reinitialize the environment
+    args_copy = copy.deepcopy(args)
+    args_copy.dropout_penalty = dropout_penalty
     association_map, correlation_tables = initialize_system(
-        args.num_users, args.num_cells, args.cell_radius, args.num_antennas
+        args_copy.num_users, args_copy.num_cells, args_copy.cell_radius, args_copy.num_antennas
     )
-
     edge_servers, edge_server_coverage = initialize_edge_servers(
-        args.num_cells, args, association_map
+        args_copy.num_cells, args_copy, association_map
     )
-
-    # Model and dataset initialization
     net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(
-        args, edge_server_coverage
+        args_copy, edge_server_coverage
     )
     class_proportions = initialize_global_class_proportions(dataset_train)
-
     devices = initialize_devices(
-        args.num_users, dict_users, dataset_train, association_map, net_glob_fed, args
+        args_copy.num_users, dict_users, dataset_train, association_map, net_glob_fed, args_copy
     )
-
-    # Handle mask application based on simulation mode
-    if args.sim:
+    if args_copy.sim:
         dropout_correlation_table = apply_mask_from_pool(devices, mask_pool, dropout_correlation_table_pool)
     else:
         dropout_correlation_table = None
 
-    # Execute algorithm phases
-    Phase_1(args, devices, edge_servers, association_map, class_proportions.tolist(), correlation_tables)
-    Phase_2(args, edge_servers, association_map, correlation_tables, dropout_correlation_table)
-    Phase_3(args, edge_servers, devices)
-    Phase_4(devices, edge_servers, class_proportions.tolist(), correlation_tables,args)
+    # Copy the enviroment for back up
+    devices_backup = copy.deepcopy(devices)
+    edge_servers_backup = copy.deepcopy(edge_servers)
 
-    # Calculate system costs
-    system_communication_cost = 0
-    system_computation_cost = 0
-    system_drop_rate_cost = 0
-    system_communication_cost, system_computation_cost, system_drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args)
-    
-    total_drop_rate = 0
-    total_devices = 0
-    for device in devices:
-        if device.selected != -1:
-            total_drop_rate += device.drop_rate
-            total_devices += 1
-    avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
+    for algo_name, algo_func in algo_list:
+        # Initialize the enviroment for each algorithm
+        devices = copy.deepcopy(devices_backup)
+        edge_servers = copy.deepcopy(edge_servers_backup)
+        # Execute the corresponding algorithm
+        algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table)
+        communication_cost, computation_cost, drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args_copy)
 
-    return {
-        'communication_cost': system_communication_cost,
-        'computation_cost': system_computation_cost,
-        'drop_rate_cost': system_drop_rate_cost,
-        'total_cost': system_cost,
-        'dropout_penalty': dropout_penalty,
-        'avg_drop_rate': avg_drop_rate
-    }
+        total_drop_rate = 0
+        total_devices = 0
+        for device in devices:
+            if device.selected != -1:
+                total_drop_rate += device.drop_rate
+                total_devices += 1
+        avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
 
-    
+        results[algo_name] = {
+            'communication_cost': communication_cost,
+            'computation_cost': computation_cost,
+            'drop_rate_cost': drop_rate_cost,
+            'total_cost': system_cost,
+            'avg_drop_rate': avg_drop_rate
+        }
+        
+    return results
+
 
 def main():
     args = args_parser()
@@ -91,10 +96,11 @@ def main():
 
     # Initialize parameters
     num_runs = args.num_runs
-    dropout_penalty_values = range(20, 101, 20)  # Example dropout penalty values
+    dropout_penalty_values = [20, 40, 60, 80, 100]  # Example dropout_penalty values
     
-    # Get number of CPU cores for multiprocessing
-    max_workers = min(args.num_workers, num_runs)
+    # Reduce the number of workers to prevent resource exhaustion
+    # Use fewer workers than CPU cores to leave resources for the system
+    max_workers = min(args.num_workers, num_runs, 4)  # Limit to 4 workers max
     print(f"Using {max_workers} worker processes for parallel execution")
 
     all_results = []
@@ -102,55 +108,89 @@ def main():
     if args.sim:
         mask_pool, dropout_correlation_table_pool = create_mask_pool(args, mask_pool_size=600)
 
-    for dropout_penalty in tqdm(dropout_penalty_values, desc="Processing dropout penalties"):
-        print(f"\nProcessing dropout penalty: {dropout_penalty}")
+    for dropout_penalty in tqdm(dropout_penalty_values, desc="Processing dropout_penalty"):
+        print(f"\nProcessing dropout_penalty: {dropout_penalty}")
 
-        threshold_results = []
+        dropout_penalty_results = []
         success_count = 0
         
-        with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(single_run, args, dropout_penalty, mask_pool, dropout_correlation_table_pool) for _ in range(1000)]
+        # Process in smaller batches to manage memory better
+        batch_size = max_workers * 2  # Process 2 batches per worker
+        total_batches = (num_runs + batch_size - 1) // batch_size
+        
+        for batch_idx in range(total_batches):
+            start_idx = batch_idx * batch_size
+            end_idx = min(start_idx + batch_size, num_runs)
+            current_batch_size = end_idx - start_idx
             
-            with tqdm(total=num_runs, desc="Processing runs") as pbar:
-                for future in as_completed(futures):
-                    try:
-                        result = future.result(timeout=1)
-                        threshold_results.append(result)
-                        success_count += 1
-                        pbar.update(1)
-
-                    except Exception as e:
-                        if not DEBUG_MODE:
-                            tqdm.write(f"[ERROR] dropout_penalty={dropout_penalty}\n{traceback.format_exc()}")
-                    
-                    if success_count >= num_runs:
-                        for f in futures:
-                            if not f.done():
-                                f.cancel()
-                        break
-
-
-
+            print(f"Processing batch {batch_idx + 1}/{total_batches} (runs {start_idx + 1}-{end_idx})")
+            
+            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+                # Only create futures for the current batch
+                futures = [
+                    executor.submit(single_run, args, dropout_penalty, mask_pool, dropout_correlation_table_pool, base_seed=i) 
+                    for i in range(start_idx, end_idx)
+                ]
+                
+                with tqdm(total=current_batch_size, desc=f"Batch {batch_idx + 1}") as pbar:
+                    for future in as_completed(futures):
+                        try:
+                            result = future.result(timeout=300)  # 5 minute timeout
+                            dropout_penalty_results.append(result)
+                            success_count += 1
+                            pbar.update(1)
+                        except TimeoutError:
+                            if DEBUG_MODE:
+                                tqdm.write(f"[TIMEOUT] dropout_penalty={dropout_penalty}")
+                            else:
+                                tqdm.write(f"[TIMEOUT] dropout_penalty={dropout_penalty}")
+                        except Exception as e:
+                            if DEBUG_MODE:
+                                tqdm.write(f"[ERROR] dropout_penalty={dropout_penalty}: {str(e)}")
+                                traceback.print_exc()
+                            else:
+                                tqdm.write(f"[ERROR] dropout_penalty={dropout_penalty}")
+                        
+                        # Check if we have enough successful runs
+                        if success_count >= num_runs:
+                            break
+                
+                # Clean up futures
+                for f in futures:
+                    if not f.done():
+                        f.cancel()
+            
+            # Check if we have enough successful runs
+            if success_count >= num_runs:
+                break
 
         # Calculate averages
         print(f"Success count: {success_count}")
-        avg_communication_cost = sum(result['communication_cost'] for result in threshold_results) / success_count
-        avg_computation_cost = sum(result['computation_cost'] for result in threshold_results) / success_count
-        avg_drop_rate_cost = sum(result['drop_rate_cost'] for result in threshold_results) / success_count
-        avg_total_cost = sum(result['total_cost'] for result in threshold_results) / success_count
-        avg_drop_rate = sum(result['avg_drop_rate'] for result in threshold_results) / success_count
+        for algo in ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']:
+            avg_communication_cost = sum(result[algo]['communication_cost'] for result in dropout_penalty_results) / success_count
+            avg_computation_cost = sum(result[algo]['computation_cost'] for result in dropout_penalty_results) / success_count
+            avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in dropout_penalty_results) / success_count
+            avg_total_cost = sum(result[algo]['total_cost'] for result in dropout_penalty_results) / success_count
+            avg_drop_rate = sum(result[algo]['avg_drop_rate'] for result in dropout_penalty_results) / success_count
 
-        all_results.append({
-            'dropout_penalty': dropout_penalty,
-            'avg_communication_cost': avg_communication_cost,
-            'avg_computation_cost': avg_computation_cost,
-            'avg_drop_rate_cost': avg_drop_rate_cost,
-            'avg_total_cost': avg_total_cost,
-            'avg_drop_rate': avg_drop_rate
-        })
+            all_results.append({
+                'algo': algo,
+                'dropout_penalty': dropout_penalty,
+                'avg_communication_cost': avg_communication_cost,
+                'avg_computation_cost': avg_computation_cost,
+                'avg_drop_rate_cost': avg_drop_rate_cost,
+                'avg_total_cost': avg_total_cost,
+                'avg_drop_rate': avg_drop_rate
+            })
 
     # Save results to Excel
     results_df = pd.DataFrame(all_results)
+
+    # Sort the results by algorithm and dropout_penalty
+    algo_order = ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']
+    results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
+    results_df = results_df.sort_values(by=['algo', 'dropout_penalty'])
+
     output_dir = 'results'
     os.makedirs(output_dir, exist_ok=True)
     results_df.to_excel(os.path.join(output_dir, 'system_costs_dropout_penalty.xlsx'), index=False)

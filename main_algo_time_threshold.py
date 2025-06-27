@@ -15,16 +15,16 @@ import traceback
 from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
 
 
-# Run for command line: python main_algo_time_threshold.py --sim --num_workers=10
+# Run for command line: python main_algo_time_threshold.py --sim --num_workers=10 --num_runs=20
 
 
 def single_run(args, time_threshold, mask_pool, dropout_correlation_table_pool, base_seed=0):
     algo_list = [
         ('MDSGD', MDSGD),
-        ('baseline1', baseline1),
-        ('baseline2', baseline2),
-        ('baseline3', baseline3),
-        ('baseline4', baseline4),
+        ('SGC+CADD', baseline1),
+        ('CDC+CADD', baseline2),
+        ('SGC+WRDD', baseline3),
+        ('CDC+WRDD', baseline4),
     ]
     results = {}
     for algo_name, algo_func in algo_list:
@@ -128,7 +128,7 @@ def main():
 
         # Calculate averages
         print(f"Success count: {success_count}")
-        for algo in ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']:
+        for algo in ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']:
             avg_communication_cost = sum(result[algo]['communication_cost'] for result in threshold_results) / success_count
             avg_computation_cost = sum(result[algo]['computation_cost'] for result in threshold_results) / success_count
             avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in threshold_results) / success_count
@@ -149,7 +149,7 @@ def main():
     results_df = pd.DataFrame(all_results)
 
     # Sort the results by algorithm and time threshold
-    algo_order = ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']
+    algo_order = ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']
     results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
     results_df = results_df.sort_values(by=['algo', 'time_threshold'])
 

@@ -15,16 +15,16 @@ import traceback
 from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
 import random, numpy as np, torch
 
-# Run for command line: python main_algo_num_device.py --sim --num_workers=10
+# Run for command line: python main_algo_num_device.py --sim --num_workers=10 --num_runs=20
 
 
 def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=0):
     algo_list = [
         ('MDSGD', MDSGD),
-        ('baseline1', baseline1),
-        ('baseline2', baseline2),
-        ('baseline3', baseline3),
-        ('baseline4', baseline4),
+        ('SGC+CADD', baseline1),
+        ('CDC+CADD', baseline2),
+        ('SGC+WRDD', baseline3),
+        ('CDC+WRDD', baseline4),
     ]
     results = {}
     
@@ -96,10 +96,11 @@ def main():
 
     # Initialize parameters
     num_runs = args.num_runs
-    num_devices_values = [30, 60, 90, 150, 180]  # Example num_devices values
+    num_devices_values = [30, 50, 70, 90, 110]  # Example num_devices values
     
-    # Get number of CPU cores for multiprocessing
-    max_workers = min(args.num_workers, num_runs)
+    # Reduce the number of workers to prevent resource exhaustion
+    # Use fewer workers than CPU cores to leave resources for the system
+    max_workers = min(args.num_workers, num_runs, 4)  # Limit to 4 workers max
     print(f"Using {max_workers} worker processes for parallel execution")
 
     all_results = []
@@ -113,30 +114,59 @@ def main():
         num_devices_results = []
         success_count = 0
         
-        with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(single_run, args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=i) for i in range(400)]
+        # Process in smaller batches to manage memory better
+        batch_size = max_workers * 2  # Process 2 batches per worker
+        total_batches = (num_runs + batch_size - 1) // batch_size
+        
+        for batch_idx in range(total_batches):
+            start_idx = batch_idx * batch_size
+            end_idx = min(start_idx + batch_size, num_runs)
+            current_batch_size = end_idx - start_idx
             
-            with tqdm(total=num_runs, desc="Processing runs") as pbar:
-                for future in as_completed(futures):
-                    try:
-                        result = future.result(timeout=1)
-                        num_devices_results.append(result)
-                        success_count += 1
-                        pbar.update(1)
-
-                    except Exception as e:
-                        if not DEBUG_MODE:
-                            tqdm.write(f"[ERROR] num_devices={num_devices}\n{traceback.format_exc()}")
-                    
-                    if success_count >= num_runs:
-                        for f in futures:
-                            if not f.done():
-                                f.cancel()
-                        break
+            print(f"Processing batch {batch_idx + 1}/{total_batches} (runs {start_idx + 1}-{end_idx})")
+            
+            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+                # Only create futures for the current batch
+                futures = [
+                    executor.submit(single_run, args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=i) 
+                    for i in range(start_idx, end_idx)
+                ]
+                
+                with tqdm(total=current_batch_size, desc=f"Batch {batch_idx + 1}") as pbar:
+                    for future in as_completed(futures):
+                        try:
+                            result = future.result(timeout=300)  # 5 minute timeout
+                            num_devices_results.append(result)
+                            success_count += 1
+                            pbar.update(1)
+                        except TimeoutError:
+                            if DEBUG_MODE:
+                                tqdm.write(f"[TIMEOUT] num_devices={num_devices}")
+                            else:
+                                tqdm.write(f"[TIMEOUT] num_devices={num_devices}")
+                        except Exception as e:
+                            if DEBUG_MODE:
+                                tqdm.write(f"[ERROR] num_devices={num_devices}: {str(e)}")
+                                traceback.print_exc()
+                            else:
+                                tqdm.write(f"[ERROR] num_devices={num_devices}")
+                        
+                        # Check if we have enough successful runs
+                        if success_count >= num_runs:
+                            break
+                
+                # Clean up futures
+                for f in futures:
+                    if not f.done():
+                        f.cancel()
+            
+            # Check if we have enough successful runs
+            if success_count >= num_runs:
+                break
 
         # Calculate averages
         print(f"Success count: {success_count}")
-        for algo in ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']:
+        for algo in ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']:
             avg_communication_cost = sum(result[algo]['communication_cost'] for result in num_devices_results) / success_count
             avg_computation_cost = sum(result[algo]['computation_cost'] for result in num_devices_results) / success_count
             avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in num_devices_results) / success_count
@@ -157,7 +187,7 @@ def main():
     results_df = pd.DataFrame(all_results)
 
     # Sort the results by algorithm and num_devices
-    algo_order = ['MDSGD', 'baseline1', 'baseline2', 'baseline3', 'baseline4']
+    algo_order = ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']
     results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
     results_df = results_df.sort_values(by=['algo', 'num_devices'])
 
