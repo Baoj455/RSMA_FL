@@ -118,10 +118,10 @@ def check_average_spatial_correlation(max_cost_device: Device, filtered_devices:
         for device in group_devices:
             device_avg_cor += correlation_tables[edge_server_idx][device.id][device_k.id]
         device_avg_cor /= group_size
-        if device_avg_cor < max_device_avg_cor:
+        if device_avg_cor > max_device_avg_cor:
             sorted_devices.append((device_k, device_avg_cor))
     
-    sorted_devices.sort(key=lambda x: x[1])
+    sorted_devices.sort(key=lambda x: x[1], reverse=True)
     return [device for device, _ in sorted_devices]
 
 

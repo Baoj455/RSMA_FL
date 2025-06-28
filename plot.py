@@ -28,6 +28,7 @@ PLOT_CONFIGS = {
             {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'num_avg_drop_rate_cost.png'},
             {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'num_avg_total_cost.png'},
             {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'num_avg_drop_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Num. Selected Devices', 'output_filename': 'num_num_selected_devices.png'},
         ]
     },
     'dropout_penalty': {
@@ -40,6 +41,19 @@ PLOT_CONFIGS = {
             {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'dropout_avg_drop_rate_cost.png'},
             {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'dropout_avg_total_cost.png'},
             {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'dropout_avg_drop_rate.png'},
+        ]
+    },
+    'num_edge_server': {
+        'file_path': 'results/final_results/system_costs_num_edge_server.xlsx',
+        'x_column': 'num_edge_servers',
+        'x_label': 'Number of Edge Servers',
+        'plots_to_generate': [
+            {'y_column': 'avg_communication_cost', 'y_label': 'Avg. Communication Cost', 'output_filename': 'num_edge_server_avg_comm_cost.png'},
+            {'y_column': 'avg_computation_cost', 'y_label': 'Avg. Computation Cost', 'output_filename': 'num_edge_server_avg_comp_cost.png'},
+            {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'num_edge_server_avg_drop_rate_cost.png'},
+            {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'num_edge_server_avg_total_cost.png'},
+            {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'num_edge_server_avg_drop_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Num. Selected Devices', 'output_filename': 'num_edge_server_num_selected_devices.png'},
         ]
     }
 }

@@ -149,7 +149,7 @@ def DCI(args, device: Device, edge_server: EdgeServer,
     # print(f"Normalized channel strength: {normalized_channel_strength}")
     # print(f"DCI: {data_class_bias * average_correlation * normalized_channel_strength}")
 
-    return data_class_bias * average_correlation * normalized_channel_strength
+    return data_class_bias * (1 - average_correlation) * (1 - normalized_channel_strength)
 
 def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
     for i in range(len(edge_servers)):

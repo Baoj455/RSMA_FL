@@ -1,6 +1,7 @@
 import numpy as np
 from utils.RSMA import cal_sig_power, zero_forcing_precoder
 import math
+import os
 
 # from utils.multi_cell import compute_spatial_correlation
 
@@ -20,8 +21,6 @@ def test_RSMA(power_ratio = 0.4):
     min_distance = 10  # meters
     max_distance = 500  # meters
     path_loss_exponent = 2.5
-
-    
     distances = np.random.uniform(min_distance, max_distance, num_devices)
 
 
@@ -34,6 +33,24 @@ def test_RSMA(power_ratio = 0.4):
         g_i = np.random.normal(0, 1, num_antennas) + 1j * np.random.normal(0, 1, num_antennas)  # Small-scale fading
         h_i = g_i / loss
         H.append(h_i)
+
+    # Calculate the spatial correlation between devices
+    average_spatial_correlation = []
+    for i in range(num_devices):
+        spatial_correlation = 0
+        for j in range(num_devices):
+            if i == j:
+                continue
+            numerator = np.abs(np.dot(H[i].conj(), H[j]))**2
+            denominator = np.linalg.norm(H[i])**2 * np.linalg.norm(H[j])**2
+
+            correlation = numerator / denominator
+            spatial_correlation += correlation
+
+        spatial_correlation =  spatial_correlation / (num_devices - 1)
+        average_spatial_correlation.append(spatial_correlation)
+    group_average_spatial_correlation = sum(average_spatial_correlation) / num_devices
+
     P = zero_forcing_precoder(H)
     # print(f"P: {P}, shape: {P.shape}")
     P_normalized = []
@@ -103,7 +120,7 @@ def test_RSMA(power_ratio = 0.4):
     avg_common_rate = min_common_rate
     avg_private_rate = sum(private_rate) / num_devices
     avg_total_rate = avg_common_rate + avg_private_rate
-    return avg_common_rate, avg_private_rate, avg_total_rate
+    return avg_common_rate, avg_private_rate, avg_total_rate, group_average_spatial_correlation
 
 
 
@@ -128,33 +145,118 @@ def test_ZF_precoder():
 
 if __name__ == "__main__":
     from tqdm import tqdm
+    import matplotlib.pyplot as plt
 
-    power_ratios = [0.4, 0.6, 0.8, 0.9, 0.95, 0.96, 0.97, 0.98, 0.99]
-    avg_total_rates = []
-    avg_common_rates = []
-    avg_private_rates = []
-    num_trials = 1000
-
-    for power_ratio in power_ratios:
-        print(f"\nTesting with power ratio: {power_ratio}")
-        total_rate = 0.0
-        total_common_rate = 0.0
-        total_private_rate = 0.0
-        for trial in tqdm(range(num_trials), desc=f"Power ratio {power_ratio}"):
-            avg_common_rate, avg_private_rate, avg_total_rate = test_RSMA(power_ratio)
-            total_rate += avg_total_rate
-            total_common_rate += avg_common_rate
-            total_private_rate += avg_private_rate
-        mean_rate = total_rate / num_trials
-        mean_common_rate = total_common_rate / num_trials
-        mean_private_rate = total_private_rate / num_trials
-        avg_total_rates.append(mean_rate)
-        avg_common_rates.append(mean_common_rate)
-        avg_private_rates.append(mean_private_rate)
-        print(f"Average total rate for power ratio {power_ratio} over {num_trials} trials: {mean_rate:.2f} bps")
-        print(f"Average common rate for power ratio {power_ratio} over {num_trials} trials: {mean_common_rate:.2f} bps")
-        print(f"Average private rate for power ratio {power_ratio} over {num_trials} trials: {mean_private_rate:.2f} bps")
-
-    print("\nSummary of average rates for each power ratio:")
-    for pr, avg_rate, avg_common_rate, avg_private_rate in zip(power_ratios, avg_total_rates, avg_common_rates, avg_private_rates):
-        print(f"Power ratio {pr}: total rate {avg_rate:.2f} bps, common rate {avg_common_rate:.2f} bps, private rate {avg_private_rate:.2f} bps")
+    power_ratio = 0.4
+    num_trials = 1000000
+    
+    print(f"Running {num_trials} trials with power ratio: {power_ratio}")
+    
+        # collect all data points
+    spatial_correlations = []
+    total_rates = []
+    common_rates = []
+    private_rates = []
+    
+    for trial in tqdm(range(num_trials), desc=f"Power ratio {power_ratio}"):
+        avg_common_rate, avg_private_rate, avg_total_rate, group_average_spatial_correlation = test_RSMA(power_ratio)
+        
+        spatial_correlations.append(group_average_spatial_correlation)
+        total_rates.append(avg_total_rate)
+        common_rates.append(avg_common_rate)
+        private_rates.append(avg_private_rate)
+    
+    # calculate average
+    mean_total_rate = sum(total_rates) / num_trials
+    mean_common_rate = sum(common_rates) / num_trials
+    mean_private_rate = sum(private_rates) / num_trials
+    mean_spatial_correlation = sum(spatial_correlations) / num_trials
+    
+    print(f"\nResults for power ratio {power_ratio} over {num_trials} trials:")
+    print(f"Average total rate: {mean_total_rate:.2f} bps")
+    print(f"Average common rate: {mean_common_rate:.2f} bps")
+    print(f"Average private rate: {mean_private_rate:.2f} bps")
+    print(f"Average group spatial correlation: {mean_spatial_correlation:.4f}")
+    
+    # create chart
+    fig, axes = plt.subplots(2, 2, figsize=(15, 12))
+    fig.suptitle(f'Data Rate vs Group Average Spatial Correlation (Power Ratio = {power_ratio}, {num_trials:,} trials)', fontsize=16)
+    
+    # split spatial correlation into bins and calculate average
+    num_bins = 50  # split into 50 bins
+    spatial_correlations_array = np.array(spatial_correlations)
+    total_rates_array = np.array(total_rates)
+    common_rates_array = np.array(common_rates)
+    private_rates_array = np.array(private_rates)
+    
+    # create bins
+    bins = np.linspace(spatial_correlations_array.min(), spatial_correlations_array.max(), num_bins + 1)
+    bin_centers = (bins[:-1] + bins[1:]) / 2
+    
+    # calculate average for each bin
+    total_rate_means = []
+    common_rate_means = []
+    private_rate_means = []
+    
+    for i in range(len(bins) - 1):
+        mask = (spatial_correlations_array >= bins[i]) & (spatial_correlations_array < bins[i + 1])
+        if np.any(mask):
+            total_rate_means.append(np.mean(total_rates_array[mask]))
+            common_rate_means.append(np.mean(common_rates_array[mask]))
+            private_rate_means.append(np.mean(private_rates_array[mask]))
+        else:
+            total_rate_means.append(np.nan)
+            common_rate_means.append(np.nan)
+            private_rate_means.append(np.nan)
+    
+    # Total Rate
+    axes[0, 0].plot(bin_centers, total_rate_means, 'b-', linewidth=2, marker='o', markersize=4)
+    axes[0, 0].set_xlabel('Group Average Spatial Correlation')
+    axes[0, 0].set_ylabel('Total Rate (bps)')
+    axes[0, 0].set_title(f'Total Rate vs Spatial Correlation\nMean: {mean_total_rate:.2f} bps')
+    axes[0, 0].grid(True, alpha=0.3)
+    
+    # Common Rate
+    axes[0, 1].plot(bin_centers, common_rate_means, 'orange', linewidth=2, marker='s', markersize=4)
+    axes[0, 1].set_xlabel('Group Average Spatial Correlation')
+    axes[0, 1].set_ylabel('Common Rate (bps)')
+    axes[0, 1].set_title(f'Common Rate vs Spatial Correlation\nMean: {mean_common_rate:.2f} bps')
+    axes[0, 1].grid(True, alpha=0.3)
+    
+    # Private Rate
+    axes[1, 0].plot(bin_centers, private_rate_means, 'green', linewidth=2, marker='^', markersize=4)
+    axes[1, 0].set_xlabel('Group Average Spatial Correlation')
+    axes[1, 0].set_ylabel('Private Rate (bps)')
+    axes[1, 0].set_title(f'Private Rate vs Spatial Correlation\nMean: {mean_private_rate:.2f} bps')
+    axes[1, 0].grid(True, alpha=0.3)
+    
+    # All rates on same plot
+    axes[1, 1].plot(bin_centers, total_rate_means, 'b-', linewidth=2, marker='o', markersize=4, label='Total Rate')
+    axes[1, 1].plot(bin_centers, common_rate_means, 'orange', linewidth=2, marker='s', markersize=4, label='Common Rate')
+    axes[1, 1].plot(bin_centers, private_rate_means, 'green', linewidth=2, marker='^', markersize=4, label='Private Rate')
+    axes[1, 1].set_xlabel('Group Average Spatial Correlation')
+    axes[1, 1].set_ylabel('Data Rate (bps)')
+    axes[1, 1].set_title('All Rates vs Spatial Correlation')
+    axes[1, 1].legend()
+    axes[1, 1].grid(True, alpha=0.3)
+    
+    plt.tight_layout()
+    
+    # save chart to png file
+    plt.savefig(f'results/RSMA/RSMA_analysis_power_ratio_{power_ratio}_{num_trials}_trials.png', dpi=300, bbox_inches='tight')
+    print(f"\nChart saved as: results/RSMA/RSMA_analysis_power_ratio_{power_ratio}_{num_trials}_trials.png")
+    
+    # show chart
+    plt.show()
+    
+    # save data to csv file
+    import pandas as pd
+    data_df = pd.DataFrame({
+        'spatial_correlation': spatial_correlations,
+        'total_rate': total_rates,
+        'common_rate': common_rates,
+        'private_rate': private_rates
+    })
+    os.makedirs('results/RSMA', exist_ok=True)
+    data_df.to_csv(f'results/RSMA/RSMA_data_power_ratio_{power_ratio}_{num_trials}_trials.csv', index=False)
+    print(f"Data saved as: results/RSMA/RSMA_data_power_ratio_{power_ratio}_{num_trials}_trials.csv")

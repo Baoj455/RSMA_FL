@@ -132,15 +132,15 @@ def compute_spatial_correlation(channel_gain_i, channel_gain_j):
         
     correlation = numerator / denominator
     
-    # Ensure correlation is between 0 and 1
-    correlation = np.clip(correlation, 0, 1)
+    # # Ensure correlation is between 0 and 1
+    # correlation = np.clip(correlation, 0, 1)
     
     return correlation
 
 if __name__ == '__main__':
     # Test parameters
-    num_devices = 5
-    num_edge_servers = 2
+    num_devices = 90
+    num_edge_servers = 9
     area_size = 1000
     cell_radius = 300
     num_antennas = 2

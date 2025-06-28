@@ -56,7 +56,7 @@ def SDCI(args, device: Device, device_set: list[Device], edge_server: EdgeServer
     if not device_set:
         return 0
     sdci = sum(
-        (1 - dropout_correlation_table[device.id, d.id]) * correlation_tables[edge_server.id][device.id][d.id]
+        (1 - dropout_correlation_table[device.id, d.id]) * (1 - correlation_tables[edge_server.id][device.id][d.id])
         for d in device_set
     )
     return sdci / len(device_set)

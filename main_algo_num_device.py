@@ -82,7 +82,8 @@ def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, bas
             'computation_cost': computation_cost,
             'drop_rate_cost': drop_rate_cost,
             'total_cost': system_cost,
-            'avg_drop_rate': avg_drop_rate
+            'avg_drop_rate': avg_drop_rate,
+            'num_selected_devices': total_devices
         }
         
     return results
@@ -172,6 +173,7 @@ def main():
             avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in num_devices_results) / success_count
             avg_total_cost = sum(result[algo]['total_cost'] for result in num_devices_results) / success_count
             avg_drop_rate = sum(result[algo]['avg_drop_rate'] for result in num_devices_results) / success_count
+            num_selected_devices = sum(result[algo]['num_selected_devices'] for result in num_devices_results) / success_count
 
             all_results.append({
                 'algo': algo,
@@ -180,7 +182,8 @@ def main():
                 'avg_computation_cost': avg_computation_cost,
                 'avg_drop_rate_cost': avg_drop_rate_cost,
                 'avg_total_cost': avg_total_cost,
-                'avg_drop_rate': avg_drop_rate
+                'avg_drop_rate': avg_drop_rate,
+                'num_selected_devices': num_selected_devices
             })
 
     # Save results to Excel
