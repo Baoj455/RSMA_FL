@@ -2,3 +2,4 @@ mask_pool_mlp_mnist_300.pt
 mask_pool_mlp_mnist_600.pt
 dropout_correlation_table_mlp_mnist_300.pt
 dropout_correlation_table_mlp_mnist_600.pt
+data/
