@@ -8,14 +8,14 @@ def args_parser():
     parser = argparse.ArgumentParser()
     # hierarchical arguments
     parser.add_argument('--num_cells', type=int, default=3,help="number of cells")
-    parser.add_argument('--num_edge_steps', type=int, default=3, help="rounds of edge every per global aggregation")
+    parser.add_argument('--num_edge_steps', type=int, default=5, help="rounds of edge every per global aggregation")
     # federated arguments
-    parser.add_argument('--epochs', type=int, default=10, help="rounds of training")
+    parser.add_argument('--epochs', type=int, default=50, help="rounds of training")
     parser.add_argument('--num_users', type=int, default=90, help="number of users: K") #[30, 60, 90, 150, 180], 10 per cell
-    parser.add_argument('--local_ep', type=int, default=5, help="the number of local epochs: E")
-    parser.add_argument('--local_bs', type=int, default=10, help="local batch size: B")
-    parser.add_argument('--bs', type=int, default=128, help="test batch size")
-    parser.add_argument('--lr', type=float, default=0.01, help="learning rate")
+    parser.add_argument('--local_ep', type=int, default=1, help="the number of local epochs: E")
+    parser.add_argument('--local_bs', type=int, default=128, help="local batch size: B")
+    parser.add_argument('--bs', type=int, default=256, help="test batch size")
+    parser.add_argument('--lr', type=float, default=0.001, help="learning rate")
     parser.add_argument('--momentum', type=float, default=0, help="SGD momentum (default: 0)")
     parser.add_argument('--split', type=str, default='user', help="train-test split type, user or sample")
     # model arguments
@@ -39,7 +39,7 @@ def args_parser():
     parser.add_argument('--cell_radius', type=int, default=300, help='Coverage of each edge server')
     parser.add_argument('--num_antennas', type=int, default=4, help='Number of antennas')
     #parser.add_argument('--num_channels', type=int, default=3, help="number of channels of imges")
-    parser.add_argument('--gpu', type=int, default=-1, help="GPU ID, -1 for CPU")
+    parser.add_argument('--gpu', type=int, default=0, help="GPU ID, -1 for CPU")
     parser.add_argument('--stopping_rounds', type=int, default=10, help='rounds of early stopping')
     parser.add_argument('--verbose', action='store_true', help='verbose print')
     parser.add_argument('--seed', type=int, default=1, help='random seed (default: 1)')
@@ -47,6 +47,7 @@ def args_parser():
     parser.add_argument('--num_runs', type=int, default=200, help='number of runs')
     parser.add_argument('--sim', action='store_true', help='simulation mode')
     parser.add_argument('--debug', action='store_true', default=False, help='debug mode')
+    parser.add_argument('--HFL_algo', type=str, default='MDSGD', help='HFL algorithm')
     # thresholds
     parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=10000, help='minimum data quantity')

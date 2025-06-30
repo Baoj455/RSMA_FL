@@ -54,7 +54,8 @@ def DACI(device: Device, edge_server: EdgeServer, group: list[Device], drop_rate
         for layer_name, mask in target_mask.items():
             overlap_mask = mask.clone()
             for d in group:
-                overlap_mask = overlap_mask * d.drop_mask[layer_name]
+                if layer_name in d.drop_mask:  # Check if layer_name exists in drop_mask
+                    overlap_mask = overlap_mask * d.drop_mask[layer_name]
             overlap[layer_name] = overlap_mask
         numerator = cal_number_of_weights(overlap)
         denominator = cal_number_of_weights(device_i.drop_mask)

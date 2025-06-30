@@ -26,36 +26,6 @@ class MLP(nn.Module):
         x = self.fc3(x)
         return x
 
-    # # The server will call this function when it finishes the model synchronization.
-    # # Partition weights, bias is neglected, the effect is limitted
-    # def partition_to_list(self):
-    #     print("Repartition parameters!")
-    #     shuffle(self.temp_hidden_layer_index) # self.temp_hidden_layer_index = [0,1,...,self.partition_dim-1]
-    #     self.hidden_layer_index_log.clear()
-    #     for i in range(self.partition_num):
-    #         current_indexes = torch.tensor(
-    #             self.temp_hidden_layer_index[i * self.partition_dim[0]:i * self.partition_dim[0] + self.partition_dim[i]])
-    #         self.hidden_layer_index_log.append(current_indexes)
-    #     self.fc1_weight_partition.clear()
-    #     self.fc2_weight_partition.clear()
-    #     # record the weight for each cell
-    #     self.fc1_weight_partition = partition_FC_layer_by_output_dim_0(
-    #         self.fc1.weight, self.hidden_layer_index_log)
-    #     # return a list containing first-layer weight for each cell
-    #     self.fc2_weight_partition = partition_FC_layer_by_input_dim_1(
-    #         self.fc2.weight, self.hidden_layer_index_log)
-    #     # return a list containing final-layer weight for each cell
-
-    # def flush(self):
-    #     # update the model based on the collected parameters.
-    #     # Here we have to get around pytorch variable by use variable.data,
-    #     # since leaf variable disallowing in-place operation
-    #     # Note: only global server will call this method to synchronize all the models from edge servers
-    #     update_tensor_by_update_lists_dim_0(self.fc1.weight.data, self.fc1_weight_partition,
-    #                                         self.hidden_layer_index_log)
-    #     update_tensor_by_update_lists_dim_1(self.fc2.weight.data, self.fc2_weight_partition,
-    #                                         self.hidden_layer_index_log)
-
 class CNNCifar(nn.Module):
     def __init__(self, model_size1, partition_num=1):
         super(CNNCifar, self).__init__()

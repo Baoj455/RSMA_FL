@@ -11,11 +11,16 @@ PLOT_CONFIGS = {
         'x_column': 'time_threshold',
         'x_label': 'Time Threshold',
         'plots_to_generate': [
-            {'y_column': 'avg_communication_cost', 'y_label': 'Avg. Communication Cost', 'output_filename': 'time_avg_comm_cost.png'},
-            {'y_column': 'avg_computation_cost', 'y_label': 'Avg. Computation Cost', 'output_filename': 'time_avg_comp_cost.png'},
-            {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'time_avg_drop_rate_cost.png'},
-            {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'time_avg_total_cost.png'},
-            {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'time_avg_drop_rate.png'},
+            {'y_column': 'avg_communication_cost', 'y_label': 'Communication Cost', 'output_filename': 'time_comm_cost.png'},
+            {'y_column': 'avg_computation_cost', 'y_label': 'Computation Cost', 'output_filename': 'time_comp_cost.png'},
+            {'y_column': 'avg_dropout_cost', 'y_label': 'Dropout Cost', 'output_filename': 'time_dropout_cost.png'},
+            {'y_column': 'avg_total_cost', 'y_label': 'Total Cost', 'output_filename': 'time_total_cost.png'},
+            {'y_column': 'avg_drop_rate', 'y_label': 'Dropout Rate', 'output_filename': 'time_dropout_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Selected Devices', 'output_filename': 'time_num_selected_devices.png'},
+            {'y_column': 'avg_sum_rate', 'y_label': 'Sum Rate', 'output_filename': 'time_sum_rate.png'},
+            {'y_column': 'avg_common_rate', 'y_label': 'Common Rate', 'output_filename': 'time_common_rate.png'},
+            {'y_column': 'avg_private_rate', 'y_label': 'Private Rate', 'output_filename': 'time_private_rate.png'},
+            {'y_column': 'avg_CR_mismatch', 'y_label': 'CR Mismatch', 'output_filename': 'time_CR_mismatch.png'},
         ]
     },
     'num_devices': {
@@ -23,12 +28,16 @@ PLOT_CONFIGS = {
         'x_column': 'num_devices',
         'x_label': 'Number of Devices',
         'plots_to_generate': [
-            {'y_column': 'avg_communication_cost', 'y_label': 'Avg. Communication Cost', 'output_filename': 'num_avg_comm_cost.png'},
-            {'y_column': 'avg_computation_cost', 'y_label': 'Avg. Computation Cost', 'output_filename': 'num_avg_comp_cost.png'},
-            {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'num_avg_drop_rate_cost.png'},
-            {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'num_avg_total_cost.png'},
-            {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'num_avg_drop_rate.png'},
-            {'y_column': 'num_selected_devices', 'y_label': 'Num. Selected Devices', 'output_filename': 'num_num_selected_devices.png'},
+            {'y_column': 'avg_communication_cost', 'y_label': 'Communication Cost', 'output_filename': 'num_comm_cost.png'},
+            {'y_column': 'avg_computation_cost', 'y_label': 'Computation Cost', 'output_filename': 'num_comp_cost.png'},
+            {'y_column': 'avg_dropout_cost', 'y_label': 'Dropout Cost', 'output_filename': 'num_dropout_cost.png'},
+            {'y_column': 'avg_total_cost', 'y_label': 'Total Cost', 'output_filename': 'num_total_cost.png'},
+            {'y_column': 'avg_drop_rate', 'y_label': 'Dropout Rate', 'output_filename': 'num_dropout_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Selected Devices', 'output_filename': 'num_num_selected_devices.png'},
+            {'y_column': 'avg_sum_rate', 'y_label': 'Sum Rate', 'output_filename': 'num_sum_rate.png'},
+            {'y_column': 'avg_common_rate', 'y_label': 'Common Rate', 'output_filename': 'num_common_rate.png'},
+            {'y_column': 'avg_private_rate', 'y_label': 'Private Rate', 'output_filename': 'num_private_rate.png'},
+            {'y_column': 'avg_CR_mismatch', 'y_label': 'CR Mismatch', 'output_filename': 'num_CR_mismatch.png'},
         ]
     },
     'dropout_penalty': {
@@ -36,24 +45,43 @@ PLOT_CONFIGS = {
         'x_column': 'dropout_penalty',
         'x_label': 'Dropout Penalty',
         'plots_to_generate': [
-            {'y_column': 'avg_communication_cost', 'y_label': 'Avg. Communication Cost', 'output_filename': 'dropout_avg_comm_cost.png'},
-            {'y_column': 'avg_computation_cost', 'y_label': 'Avg. Computation Cost', 'output_filename': 'dropout_avg_comp_cost.png'},
-            {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'dropout_avg_drop_rate_cost.png'},
-            {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'dropout_avg_total_cost.png'},
-            {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'dropout_avg_drop_rate.png'},
+            {'y_column': 'avg_communication_cost', 'y_label': 'Communication Cost', 'output_filename': 'dropout_penalty_comm_cost.png'},
+            {'y_column': 'avg_computation_cost', 'y_label': 'Computation Cost', 'output_filename': 'dropout_penalty_comp_cost.png'},
+            {'y_column': 'avg_dropout_cost', 'y_label': 'Dropout Cost', 'output_filename': 'dropout_penalty_dropout_cost.png'},
+            {'y_column': 'avg_total_cost', 'y_label': 'Total Cost', 'output_filename': 'dropout_penalty_total_cost.png'},
+            {'y_column': 'avg_drop_rate', 'y_label': 'Dropout Rate', 'output_filename': 'dropout_penalty_dropout_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Selected Devices', 'output_filename': 'dropout_penalty_num_selected_devices.png'},
+            {'y_column': 'avg_sum_rate', 'y_label': 'Sum Rate', 'output_filename': 'dropout_penalty_sum_rate.png'},
+            {'y_column': 'avg_common_rate', 'y_label': 'Common Rate', 'output_filename': 'dropout_penalty_common_rate.png'},
+            {'y_column': 'avg_private_rate', 'y_label': 'Private Rate', 'output_filename': 'dropout_penalty_private_rate.png'},
+            {'y_column': 'avg_CR_mismatch', 'y_label': 'CR Mismatch', 'output_filename': 'dropout_penalty_CR_mismatch.png'},
         ]
+
     },
     'num_edge_server': {
         'file_path': 'results/final_results/system_costs_num_edge_server.xlsx',
         'x_column': 'num_edge_servers',
         'x_label': 'Number of Edge Servers',
         'plots_to_generate': [
-            {'y_column': 'avg_communication_cost', 'y_label': 'Avg. Communication Cost', 'output_filename': 'num_edge_server_avg_comm_cost.png'},
-            {'y_column': 'avg_computation_cost', 'y_label': 'Avg. Computation Cost', 'output_filename': 'num_edge_server_avg_comp_cost.png'},
-            {'y_column': 'avg_drop_rate_cost', 'y_label': 'Avg. Drop Rate Cost', 'output_filename': 'num_edge_server_avg_drop_rate_cost.png'},
-            {'y_column': 'avg_total_cost', 'y_label': 'Avg. Total Cost', 'output_filename': 'num_edge_server_avg_total_cost.png'},
-            {'y_column': 'avg_drop_rate', 'y_label': 'Avg. Drop Rate', 'output_filename': 'num_edge_server_avg_drop_rate.png'},
-            {'y_column': 'num_selected_devices', 'y_label': 'Num. Selected Devices', 'output_filename': 'num_edge_server_num_selected_devices.png'},
+            {'y_column': 'avg_communication_cost', 'y_label': 'Communication Cost', 'output_filename': 'num_edge_server_comm_cost.png'},
+            {'y_column': 'avg_computation_cost', 'y_label': 'Computation Cost', 'output_filename': 'num_edge_server_comp_cost.png'},
+            {'y_column': 'avg_dropout_cost', 'y_label': 'Dropout Cost', 'output_filename': 'num_edge_server_dropout_cost.png'},
+            {'y_column': 'avg_total_cost', 'y_label': 'Total Cost', 'output_filename': 'num_edge_server_total_cost.png'},
+            {'y_column': 'avg_drop_rate', 'y_label': 'Dropout Rate', 'output_filename': 'num_edge_server_dropout_rate.png'},
+            {'y_column': 'num_selected_devices', 'y_label': 'Selected Devices', 'output_filename': 'num_edge_server_num_selected_devices.png'},
+            {'y_column': 'avg_sum_rate', 'y_label': 'Sum Rate', 'output_filename': 'num_edge_server_sum_rate.png'},
+            {'y_column': 'avg_common_rate', 'y_label': 'Common Rate', 'output_filename': 'num_edge_server_common_rate.png'},
+            {'y_column': 'avg_private_rate', 'y_label': 'Private Rate', 'output_filename': 'num_edge_server_private_rate.png'},
+            {'y_column': 'avg_CR_mismatch', 'y_label': 'CR Mismatch', 'output_filename': 'num_edge_server_CR_mismatch.png'},
+        ]
+    },
+    'training': {
+        'file_path': 'results/final_results/accuracy_results_mnist.xlsx',
+        'x_column': 'Epoch',
+        'x_label': 'Epoch',
+        'plots_to_generate': [
+            {'y_column': 'Training_Accuracy', 'y_label': 'Training Accuracy', 'output_filename': 'training_accuracy.png'},
+            {'y_column': 'Testing_Accuracy', 'y_label': 'Testing Accuracy', 'output_filename': 'testing_accuracy.png'},
         ]
     }
 }
@@ -78,8 +106,13 @@ def plot_graph(df, x_col, y_col, x_label, y_label, output_filename):
     plt.figure(figsize=(6, 5))
     for i, baseline in enumerate(baselines):
         data = df[df['algo'] == baseline]
-        plt.plot(data[x_col], data[y_col], label=baseline, color=colors[i % len(colors)],
-                 marker=markers[i % len(markers)], linestyle=linestyles[i % len(linestyles)], markersize=6, linewidth=2)
+        # Check if this is a training plot (no markers for training plots)
+        if 'training' in output_filename:
+            plt.plot(data[x_col], data[y_col], label=baseline, color=colors[i % len(colors)],
+                     linestyle=linestyles[i % len(linestyles)], linewidth=2)
+        else:
+            plt.plot(data[x_col], data[y_col], label=baseline, color=colors[i % len(colors)],
+                     marker=markers[i % len(markers)], linestyle=linestyles[i % len(linestyles)], markersize=6, linewidth=2)
 
     plt.xlabel(x_label, fontsize=22, fontweight='bold')
     plt.ylabel(y_label, fontsize=22, fontweight='bold')

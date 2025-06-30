@@ -2,7 +2,7 @@ from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
 from Algorithm.MDSGD import MDSGD
-from utils.dropout import create_mask_pool, apply_mask_from_pool
+from utils.dropout import create_mask_pool, apply_mask_from_pool, cal_number_of_weights
 from utils.cost import cal_system_cost
 import torch
 import pandas as pd
@@ -15,7 +15,7 @@ import traceback
 from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
 import random, numpy as np, torch
 
-# Run for command line: python main_algo_num_device.py --sim --num_workers=10 --num_runs=20
+# Run for command line: python main_algo_num_devices.py --sim --num_workers=10 --num_runs=4 --gpu=-1
 
 
 def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=0):
@@ -69,6 +69,7 @@ def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, bas
         algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table)
         communication_cost, computation_cost, drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args_copy)
 
+        # Calculate the average drop rate and the number of selected devices
         total_drop_rate = 0
         total_devices = 0
         for device in devices:
@@ -77,15 +78,37 @@ def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, bas
                 total_devices += 1
         avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
 
+        # Calculate the data rate  and CR mismatch of each device
+        total_sum_rate = 0
+        total_common_rate = 0
+        total_private_rate = 0
+        total_CR_mismatch = 0
+        for device in devices:
+            if device.selected != -1:
+                total_sum_rate += device.pvt_rate + device.cmn_rate
+                total_common_rate += device.cmn_rate
+                total_private_rate += device.pvt_rate
+                common_part_size = cal_number_of_weights(device.cmn_part)
+                drop_mask_size = cal_number_of_weights(device.drop_mask)
+                CR_mismatch = abs( (common_part_size / drop_mask_size) - (device.cmn_rate / (device.cmn_rate + device.pvt_rate)) )
+                total_CR_mismatch += CR_mismatch
+        avg_sum_rate = total_sum_rate / total_devices if total_devices > 0 else 0
+        avg_common_rate = total_common_rate / total_devices if total_devices > 0 else 0
+        avg_private_rate = total_private_rate / total_devices if total_devices > 0 else 0
+        avg_CR_mismatch = total_CR_mismatch / total_devices if total_devices > 0 else 0
+
         results[algo_name] = {
             'communication_cost': communication_cost,
             'computation_cost': computation_cost,
-            'drop_rate_cost': drop_rate_cost,
+            'dropout_cost': drop_rate_cost,
             'total_cost': system_cost,
             'avg_drop_rate': avg_drop_rate,
-            'num_selected_devices': total_devices
+            'num_selected_devices': total_devices,
+            'avg_sum_rate': avg_sum_rate,
+            'avg_common_rate': avg_common_rate,
+            'avg_private_rate': avg_private_rate,
+            'avg_CR_mismatch': avg_CR_mismatch
         }
-        
     return results
 
 
@@ -117,11 +140,11 @@ def main():
         
         # Process in smaller batches to manage memory better
         batch_size = max_workers * 2  # Process 2 batches per worker
-        total_batches = (num_runs + batch_size - 1) // batch_size
+        total_batches = (400 + batch_size - 1) // batch_size
         
         for batch_idx in range(total_batches):
             start_idx = batch_idx * batch_size
-            end_idx = min(start_idx + batch_size, num_runs)
+            end_idx = min(start_idx + batch_size, 400)
             current_batch_size = end_idx - start_idx
             
             print(f"Processing batch {batch_idx + 1}/{total_batches} (runs {start_idx + 1}-{end_idx})")
@@ -170,20 +193,28 @@ def main():
         for algo in ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']:
             avg_communication_cost = sum(result[algo]['communication_cost'] for result in num_devices_results) / success_count
             avg_computation_cost = sum(result[algo]['computation_cost'] for result in num_devices_results) / success_count
-            avg_drop_rate_cost = sum(result[algo]['drop_rate_cost'] for result in num_devices_results) / success_count
+            avg_dropout_cost = sum(result[algo]['dropout_cost'] for result in num_devices_results) / success_count
             avg_total_cost = sum(result[algo]['total_cost'] for result in num_devices_results) / success_count
             avg_drop_rate = sum(result[algo]['avg_drop_rate'] for result in num_devices_results) / success_count
             num_selected_devices = sum(result[algo]['num_selected_devices'] for result in num_devices_results) / success_count
+            avg_sum_rate = sum(result[algo]['avg_sum_rate'] for result in num_devices_results) / success_count
+            avg_common_rate = sum(result[algo]['avg_common_rate'] for result in num_devices_results) / success_count
+            avg_private_rate = sum(result[algo]['avg_private_rate'] for result in num_devices_results) / success_count
+            avg_CR_mismatch = sum(result[algo]['avg_CR_mismatch'] for result in num_devices_results) / success_count
 
             all_results.append({
                 'algo': algo,
                 'num_devices': num_devices,
                 'avg_communication_cost': avg_communication_cost,
                 'avg_computation_cost': avg_computation_cost,
-                'avg_drop_rate_cost': avg_drop_rate_cost,
+                'avg_dropout_cost': avg_dropout_cost,
                 'avg_total_cost': avg_total_cost,
                 'avg_drop_rate': avg_drop_rate,
-                'num_selected_devices': num_selected_devices
+                'num_selected_devices': num_selected_devices,
+                'avg_sum_rate': avg_sum_rate,
+                'avg_common_rate': avg_common_rate,
+                'avg_private_rate': avg_private_rate,
+                'avg_CR_mismatch': avg_CR_mismatch
             })
 
     # Save results to Excel

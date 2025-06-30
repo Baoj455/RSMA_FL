@@ -66,12 +66,10 @@ def create_random_weight_importance(model: nn.Module, args):
 
 def create_single_mask_pool(args, weight_importance_table):
     """Create a single set of masks for all devices."""
-    if args.model == 'cnn' and args.dataset == 'cifar':
-        model = CNNCifar(model_size1=args.model_size1)
-    elif args.model == 'cnn' and args.dataset == 'fmnist':
-        model = CNNFmnist(model_size1=args.model_size1, model_size2=args.model_size2)
-    elif args.model == 'mlp':
+    if args.model == 'mlp' and args.dataset == 'mnist':
         model = MLP(dim_in=784, dim_out=10)
+    elif args.model == 'mlp' and args.dataset == 'cifar':
+        model = MLP(dim_in=3072, dim_out=10)
     else:
         exit('Error: unrecognized model')
     
@@ -87,8 +85,8 @@ def compute_dropout_correlation_table(args, weight_importance_table: list[dict])
     def compute_correlation(i, j):
         correlation = 0
         for layer_name, importance in weight_importance_table[i].items():
-            importance_i = importance.flatten()
-            importance_j = weight_importance_table[j][layer_name].flatten()
+            importance_i = importance.flatten().cpu().numpy()
+            importance_j = weight_importance_table[j][layer_name].flatten().cpu().numpy()
             correlation += (1 + scipy.stats.spearmanr(importance_i, importance_j)[0]) / 2
         return correlation / len(weight_importance_table[i])
 
@@ -158,8 +156,6 @@ def apply_mask_from_pool(devices: list[Device], mask_pool: list[dict], dropout_c
 
     return new_dropout_correlation_table
 
-
-
 #========================== For Algorithm ===================================
 def update_group_cmn_pvt_part(group: list[Device]):
     if len(group) == 1:
@@ -192,3 +188,10 @@ def cal_number_of_weights(masks: dict[str, torch.Tensor]):
     for mask in masks.values():
         size += mask.sum().item()  # Sum all 1s in the mask
     return size
+
+#========================== For HFL Implementation ===================================
+def apply_dropout_mask(model: nn.Module, drop_mask: dict[str, torch.Tensor]):
+    for name, layer in model.named_parameters():
+        if name in drop_mask:
+            layer.data = layer.data * drop_mask[name]
+    return model
