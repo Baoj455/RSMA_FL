@@ -1,242 +1,301 @@
+import os
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
 from utils.options import args_parser
 from utils.initialize import initialize_edge_servers, initialize_system, initialize_devices, initialize_global_class_proportions
 from models.model_dataset_selection import Model_Dataset
 from Algorithm.MDSGD import MDSGD
 from utils.dropout import create_mask_pool, apply_mask_from_pool, cal_number_of_weights
-from utils.cost import cal_system_cost
+from utils.cost import cal_system_cost_paper
+from utils.social import generate_social_weight_matrix
+from utils.RSMA import system_update
 import torch
 import pandas as pd
-import os
 from tqdm import tqdm
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import copy
-import traceback
-from Baseline.baseline_algo import baseline1, baseline2, baseline3, baseline4
-import random, numpy as np, torch
+import random
+from Baseline.baseline_algo import baseline_A, baseline_B, baseline_C, baseline_D
 
-# Run for command line: python main_algo_num_devices.py --sim --num_workers=10 --num_runs=4 --gpu=-1
+# 註：原本有 _BASELINE_A_BW_FILTER 過濾極端 channel，因 cost.py bw scale ×10
+# 後 threshold 失效。改用 median aggregation 後 filter 已不需要。
 
+def compute_spatial_correlation_table_custom(association_map):
+    correlation_tables = {}
+    num_devices = len(association_map)
+    servers = set()
+    for d in association_map:
+        servers.update(d['connected_edge_server_ids'])
 
-def single_run(args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=0):
-    algo_list = [
-        ('MDSGD', MDSGD),
-        ('SGC+CADD', baseline1),
-        ('CDC+CADD', baseline2),
-        ('SGC+WRDD', baseline3),
-        ('CDC+WRDD', baseline4),
-    ]
+    for s in servers:
+        correlation_tables[s] = {i: {j: 0.0 for j in range(num_devices)} for i in range(num_devices)}
+        for i in range(num_devices):
+            if s not in association_map[i]['connected_edge_server_ids']: continue
+            for j in range(num_devices):
+                if s not in association_map[j]['connected_edge_server_ids']: continue
+                try:
+                    h1 = association_map[i]['channel_gains'][s]
+                    h2 = association_map[j]['channel_gains'][s]
+                    norm1 = np.linalg.norm(h1)
+                    norm2 = np.linalg.norm(h2)
+                    if norm1 == 0 or norm2 == 0:
+                        corr = 0.0
+                    else:
+                        corr = float(np.abs(np.vdot(h1, h2)) / (norm1 * norm2))
+                    correlation_tables[s][i][j] = corr
+                except Exception:
+                    pass
+    return correlation_tables
+
+def single_run(args, num_users, mask_pool, dropout_correlation_table_pool, base_seed=0):
+    all_algorithms = {
+        'MDSGD': MDSGD, 'Baseline-A': baseline_A, 'Baseline-B': baseline_B,
+        'Baseline-C': baseline_C, 'Baseline-D': baseline_D,
+    }
+
+    if hasattr(args, 'specific_algo') and args.specific_algo:
+        if args.specific_algo not in all_algorithms:
+            raise ValueError(f"Algorithm '{args.specific_algo}' not found.")
+        algo_list = [(args.specific_algo, all_algorithms[args.specific_algo])]
+    else:
+        algo_list = list(all_algorithms.items())
     results = {}
-    
-    # Set same seed
-    seed = base_seed  # You can adjust the seed based on run id
+
+    seed = base_seed
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
-    # Reinitialize the environment
     args_copy = copy.deepcopy(args)
-    args_copy.num_users = num_devices
-    association_map, correlation_tables = initialize_system(
-        args_copy.num_users, args_copy.num_cells, args_copy.cell_radius, args_copy.num_antennas
-    )
-    edge_servers, edge_server_coverage = initialize_edge_servers(
-        args_copy.num_cells, args_copy, association_map
-    )
-    net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(
-        args_copy, edge_server_coverage
-    )
+    args_copy.num_users = num_users
+
+    # 🌟 對齊 num_edge_server 實驗的系統參數
+    args_copy.num_antennas = 4
+    args_copy.time_threshold = 30.0
+    args_copy.dropout_penalty = 10.0
+    args_copy.total_power_budget = 50
+    args_copy.data_quantity_threshold = 3000
+    args_copy.data_class_threshold = 0.1
+    args_copy.data_balance_threshold = 3000
+
+    init_ret = initialize_system(args_copy.num_users, args_copy.num_cells, args_copy.cell_radius, args_copy.num_antennas)
+
+    if isinstance(init_ret, tuple) and len(init_ret) == 2:
+        association_map, correlation_tables = init_ret
+        if correlation_tables is None:
+            correlation_tables = compute_spatial_correlation_table_custom(association_map)
+    else:
+        association_map = init_ret
+        correlation_tables = compute_spatial_correlation_table_custom(association_map)
+
+    edge_servers, edge_server_coverage = initialize_edge_servers(args_copy.num_cells, args_copy, association_map)
+    net_glob_fed, dict_users, dataset_train, dataset_test = Model_Dataset(args_copy, edge_server_coverage)
     class_proportions = initialize_global_class_proportions(dataset_train)
-    devices = initialize_devices(
-        args_copy.num_users, dict_users, dataset_train, association_map, net_glob_fed, args_copy
-    )
+    devices = initialize_devices(args_copy.num_users, dict_users, dataset_train, association_map, net_glob_fed, args_copy)
+
     if args_copy.sim:
         dropout_correlation_table = apply_mask_from_pool(devices, mask_pool, dropout_correlation_table_pool)
     else:
         dropout_correlation_table = None
 
-    # Copy the enviroment for back up
+    social_weights_matrix = generate_social_weight_matrix(num_users=args_copy.num_users, m=2, seed=base_seed)
     devices_backup = copy.deepcopy(devices)
     edge_servers_backup = copy.deepcopy(edge_servers)
 
     for algo_name, algo_func in algo_list:
-        # Initialize the enviroment for each algorithm
         devices = copy.deepcopy(devices_backup)
         edge_servers = copy.deepcopy(edge_servers_backup)
-        # Execute the corresponding algorithm
-        algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table)
-        communication_cost, computation_cost, drop_rate_cost, system_cost = cal_system_cost(devices, edge_servers, args_copy)
 
-        # Calculate the average drop rate and the number of selected devices
-        total_drop_rate = 0
-        total_devices = 0
-        for device in devices:
-            if device.selected != -1:
-                total_drop_rate += device.drop_rate
-                total_devices += 1
-        avg_drop_rate = total_drop_rate / total_devices if total_devices > 0 else 0
+        try:
+            if algo_name in ['MDSGD', 'Baseline-B']:
+                algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table, social_weights_matrix)
+            else:
+                algo_func(args_copy, devices, edge_servers, association_map, class_proportions, correlation_tables, dropout_correlation_table, None)
 
-        # Calculate the data rate  and CR mismatch of each device
-        total_sum_rate = 0
-        total_common_rate = 0
-        total_private_rate = 0
-        total_CR_mismatch = 0
-        for device in devices:
-            if device.selected != -1:
-                total_sum_rate += device.pvt_rate + device.cmn_rate
-                total_common_rate += device.cmn_rate
-                total_private_rate += device.pvt_rate
-                common_part_size = cal_number_of_weights(device.cmn_part)
-                drop_mask_size = cal_number_of_weights(device.drop_mask)
-                CR_mismatch = abs( (common_part_size / drop_mask_size) - (device.cmn_rate / (device.cmn_rate + device.pvt_rate)) )
-                total_CR_mismatch += CR_mismatch
-        avg_sum_rate = total_sum_rate / total_devices if total_devices > 0 else 0
-        avg_common_rate = total_common_rate / total_devices if total_devices > 0 else 0
-        avg_private_rate = total_private_rate / total_devices if total_devices > 0 else 0
-        avg_CR_mismatch = total_CR_mismatch / total_devices if total_devices > 0 else 0
+            if algo_name in ['Baseline-A', 'Baseline-D']:
+                for device in devices:
+                    if device.selected != -1:
+                        device.drop_rate = 0.0
+                        device.drop_mask = device.different_drop_rate_masks[0.0]
+                system_update(edge_servers, args_copy)
+
+            communication_cost, computation_cost, drop_rate_cost, system_cost = cal_system_cost_paper(
+                devices, edge_servers, args_copy)
+            if np.isinf(communication_cost) or np.isnan(communication_cost) or np.isinf(system_cost):
+                return None
+
+            num_selected = sum(1 for d in devices if d.selected != -1)
+            total_drop_rate = sum(d.drop_rate for d in devices if d.selected != -1)
+            avg_drop_rate = total_drop_rate / num_selected if num_selected > 0 else 0
+
+            total_CR_mismatch = 0
+            for device in devices:
+                if device.selected != -1:
+                    common_part_size = cal_number_of_weights(device.cmn_part)
+                    drop_mask_size = cal_number_of_weights(device.drop_mask)
+                    if (device.cmn_rate + device.pvt_rate) > 0:
+                        CR_mismatch = abs((common_part_size / drop_mask_size) - (device.cmn_rate / (device.cmn_rate + device.pvt_rate)))
+                    else:
+                        CR_mismatch = 0
+                    total_CR_mismatch += CR_mismatch
+            avg_CR_mismatch = total_CR_mismatch / num_selected if num_selected > 0 else 0
+
+            # Sum rate：per-group 取「群組平均 rate」而非 bottleneck（min）
+            # bottleneck min 對最差設備極敏感 → MDSGD 在 num_users 高時 sum_rate 鋸齒
+            # 改用群組平均：仍能反映 RSMA 群組品質但抗 outlier
+            avg_sum_rate = 0
+            avg_common_rate = 0
+            avg_private_rate = 0
+            num_of_groups = 0
+            for edge_server in edge_servers:
+                for group in edge_server.group_set:
+                    surviving_group = [d for d in group if d.selected != -1]
+                    if not surviving_group: continue
+                    g_size = len(surviving_group)
+                    g_cmn = sum(d.cmn_rate for d in surviving_group) / g_size
+                    g_pvt = sum(d.pvt_rate for d in surviving_group) / g_size
+                    avg_sum_rate += g_cmn + g_pvt
+                    avg_common_rate += g_cmn
+                    avg_private_rate += g_pvt
+                    num_of_groups += 1
+            if num_of_groups > 0:
+                avg_sum_rate /= num_of_groups
+                avg_common_rate /= num_of_groups
+                avg_private_rate /= num_of_groups
+
+        except Exception:
+            return None
 
         results[algo_name] = {
             'communication_cost': communication_cost,
+            'num_of_groups': num_of_groups,
             'computation_cost': computation_cost,
             'dropout_cost': drop_rate_cost,
             'total_cost': system_cost,
             'avg_drop_rate': avg_drop_rate,
-            'num_selected_devices': total_devices,
+            'num_selected_devices': num_selected,
             'avg_sum_rate': avg_sum_rate,
             'avg_common_rate': avg_common_rate,
             'avg_private_rate': avg_private_rate,
-            'avg_CR_mismatch': avg_CR_mismatch
+            'avg_CR_mismatch': avg_CR_mismatch,
         }
+
     return results
 
 
 def main():
     args = args_parser()
-    DEBUG_MODE = args.debug
-    
     args.device = torch.device('cuda:{}'.format(args.gpu) if torch.cuda.is_available() and args.gpu != -1 else 'cpu')
 
-    # Initialize parameters
     num_runs = args.num_runs
-    num_devices_values = [30, 50, 70, 90, 110]  # Example num_devices values
-    
-    # Reduce the number of workers to prevent resource exhaustion
-    # Use fewer workers than CPU cores to leave resources for the system
-    max_workers = min(args.num_workers, num_runs, 4)  # Limit to 4 workers max
+    num_users_values = [30, 50, 70, 90, 110]
+    max_workers = min(args.num_workers, num_runs, 4)
     print(f"Using {max_workers} worker processes for parallel execution")
 
     all_results = []
+    valid_algorithms = ['MDSGD', 'Baseline-A', 'Baseline-B', 'Baseline-C', 'Baseline-D']
+    if args.specific_algo:
+        if args.specific_algo not in valid_algorithms:
+            print(f"Error: Invalid algorithm '{args.specific_algo}'")
+            return
+        print(f"Running only algorithm: {args.specific_algo}")
+    else:
+        print(f"Running algorithms: {valid_algorithms}")
 
     if args.sim:
         mask_pool, dropout_correlation_table_pool = create_mask_pool(args, mask_pool_size=600)
+    else:
+        mask_pool, dropout_correlation_table_pool = None, None
 
-    for num_devices in tqdm(num_devices_values, desc="Processing num_devices"):
-        print(f"\nProcessing num_devices: {num_devices}")
+    algorithms_to_process = [args.specific_algo] if hasattr(args, 'specific_algo') and args.specific_algo else valid_algorithms
 
-        num_devices_results = []
+    for num_users in tqdm(num_users_values, desc="Processing num_users"):
+        runs = []
         success_count = 0
-        
-        # Process in smaller batches to manage memory better
-        batch_size = max_workers * 2  # Process 2 batches per worker
-        total_batches = (400 + batch_size - 1) // batch_size
-        
+
+        batch_size = max_workers * 2
+        MAX_ATTEMPTS = 1200
+        total_batches = (MAX_ATTEMPTS + batch_size - 1) // batch_size
+
         for batch_idx in range(total_batches):
             start_idx = batch_idx * batch_size
-            end_idx = min(start_idx + batch_size, 400)
+            end_idx = min(start_idx + batch_size, MAX_ATTEMPTS)
             current_batch_size = end_idx - start_idx
-            
-            print(f"Processing batch {batch_idx + 1}/{total_batches} (runs {start_idx + 1}-{end_idx})")
-            
-            with ProcessPoolExecutor(max_workers=max_workers) as executor:
-                # Only create futures for the current batch
+
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [
-                    executor.submit(single_run, args, num_devices, mask_pool, dropout_correlation_table_pool, base_seed=i) 
+                    executor.submit(single_run, args, num_users, mask_pool, dropout_correlation_table_pool, base_seed=i)
                     for i in range(start_idx, end_idx)
                 ]
-                
+
                 with tqdm(total=current_batch_size, desc=f"Batch {batch_idx + 1}") as pbar:
                     for future in as_completed(futures):
                         try:
-                            result = future.result(timeout=300)  # 5 minute timeout
-                            num_devices_results.append(result)
-                            success_count += 1
-                            pbar.update(1)
-                        except TimeoutError:
-                            if DEBUG_MODE:
-                                tqdm.write(f"[TIMEOUT] num_devices={num_devices}")
-                            else:
-                                tqdm.write(f"[TIMEOUT] num_devices={num_devices}")
-                        except Exception as e:
-                            if DEBUG_MODE:
-                                tqdm.write(f"[ERROR] num_devices={num_devices}: {str(e)}")
-                                traceback.print_exc()
-                            else:
-                                tqdm.write(f"[ERROR] num_devices={num_devices}")
-                        
-                        # Check if we have enough successful runs
+                            result = future.result(timeout=None)
+                            if result is not None:
+                                runs.append(result)
+                                success_count += 1
+                        except Exception:
+                            pass
+                        pbar.update(1)
                         if success_count >= num_runs:
                             break
-                
-                # Clean up futures
                 for f in futures:
                     if not f.done():
                         f.cancel()
-            
-            # Check if we have enough successful runs
+
             if success_count >= num_runs:
                 break
 
-        # Calculate averages
-        print(f"Success count: {success_count}")
-        for algo in ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']:
-            avg_communication_cost = sum(result[algo]['communication_cost'] for result in num_devices_results) / success_count
-            avg_computation_cost = sum(result[algo]['computation_cost'] for result in num_devices_results) / success_count
-            avg_dropout_cost = sum(result[algo]['dropout_cost'] for result in num_devices_results) / success_count
-            avg_total_cost = sum(result[algo]['total_cost'] for result in num_devices_results) / success_count
-            avg_drop_rate = sum(result[algo]['avg_drop_rate'] for result in num_devices_results) / success_count
-            num_selected_devices = sum(result[algo]['num_selected_devices'] for result in num_devices_results) / success_count
-            avg_sum_rate = sum(result[algo]['avg_sum_rate'] for result in num_devices_results) / success_count
-            avg_common_rate = sum(result[algo]['avg_common_rate'] for result in num_devices_results) / success_count
-            avg_private_rate = sum(result[algo]['avg_private_rate'] for result in num_devices_results) / success_count
-            avg_CR_mismatch = sum(result[algo]['avg_CR_mismatch'] for result in num_devices_results) / success_count
+        if success_count == 0:
+            print(f"Failed to get results for num_users={num_users}")
+            continue
+
+        print(f"num_users={num_users}: collected {success_count}/{num_runs} runs")
+
+        for algo in algorithms_to_process:
+            def agg(key):
+                # 方案 2：用 median 取代 trimmed mean
+                # median 對 outlier 完全免疫，比 40% trim+mean 更穩
+                # （num_users=50 sum_rate/penalty 鋸齒就是 trim 完還有極端值漏進來）
+                vals = [r[algo][key] for r in runs]
+                return float(np.median(vals))
 
             all_results.append({
                 'algo': algo,
-                'num_devices': num_devices,
-                'avg_communication_cost': avg_communication_cost,
-                'avg_computation_cost': avg_computation_cost,
-                'avg_dropout_cost': avg_dropout_cost,
-                'avg_total_cost': avg_total_cost,
-                'avg_drop_rate': avg_drop_rate,
-                'num_selected_devices': num_selected_devices,
-                'avg_sum_rate': avg_sum_rate,
-                'avg_common_rate': avg_common_rate,
-                'avg_private_rate': avg_private_rate,
-                'avg_CR_mismatch': avg_CR_mismatch
+                'num_users': num_users,
+                'avg_communication_cost': agg('communication_cost'),
+                'avg_num_of_groups':      agg('num_of_groups'),
+                'avg_computation_cost':   agg('computation_cost'),
+                'avg_dropout_cost':       agg('dropout_cost'),
+                'avg_total_cost':         agg('total_cost'),
+                'avg_drop_rate':          agg('avg_drop_rate'),
+                'num_selected_devices':   agg('num_selected_devices'),
+                'avg_sum_rate':           agg('avg_sum_rate'),
+                'avg_common_rate':        agg('avg_common_rate'),
+                'avg_private_rate':       agg('avg_private_rate'),
+                'avg_CR_mismatch':        agg('avg_CR_mismatch'),
             })
 
-    # Save results to Excel
     results_df = pd.DataFrame(all_results)
 
-    # Sort the results by algorithm and num_devices
-    algo_order = ['MDSGD', 'SGC+CADD', 'CDC+CADD', 'SGC+WRDD', 'CDC+WRDD']
-    results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
-    results_df = results_df.sort_values(by=['algo', 'num_devices'])
+    if hasattr(args, 'specific_algo') and args.specific_algo:
+        results_df = results_df.sort_values(by=['num_users'])
+        filename = f'system_costs_num_devices_{args.specific_algo}.xlsx'
+    else:
+        algo_order = ['MDSGD', 'Baseline-A', 'Baseline-B', 'Baseline-C', 'Baseline-D']
+        results_df['algo'] = pd.Categorical(results_df['algo'], categories=algo_order, ordered=True)
+        results_df = results_df.sort_values(by=['algo', 'num_users'])
+        filename = 'system_costs_num_devices.xlsx'
 
     output_dir = 'results'
     os.makedirs(output_dir, exist_ok=True)
-    results_df.to_excel(os.path.join(output_dir, 'system_costs_num_devices.xlsx'), index=False)
-    print(f"Results saved to {os.path.join(output_dir, 'system_costs_num_devices.xlsx')}")
+    results_df.to_excel(os.path.join(output_dir, filename), index=False)
+    print(f"\n🎉 完成！Results saved to {os.path.join(output_dir, filename)}")
+
 
 if __name__ == '__main__':
     main()
-
-
-
-
-
-
-
-

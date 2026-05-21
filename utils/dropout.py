@@ -79,32 +79,40 @@ def create_single_mask_pool(args, weight_importance_table):
     # Store the current mask state
     return different_drop_rate_masks
 
-def compute_dropout_correlation_table(args, weight_importance_table: list[dict]): #{layer_name: importance_tensor}
-    dropout_correlation_table = np.zeros((len(weight_importance_table), len(weight_importance_table)))
-    max_workers = args.num_workers if hasattr(args, 'num_workers') else None
+def compute_dropout_correlation_table(args, weight_importance_table: list[dict]): 
+
+    n = len(weight_importance_table)
+    dropout_correlation_table = np.zeros((n, n))
+    max_workers = args.num_workers if hasattr(args, 'num_workers') else 4
+    
+    # 計算總共需要比對幾次
+    total_tasks = (n * (n - 1)) // 2
+    print(f"\n[提示] 準備計算 Dropout 相關性... 總共需要比對 {total_tasks} 組神經網路！", flush=True)
+
     def compute_correlation(i, j):
         correlation = 0
-        for layer_name, importance in weight_importance_table[i].items():
-            importance_i = importance.flatten().cpu().numpy()
+        for layer_name in weight_importance_table[i].keys():
+            importance_i = weight_importance_table[i][layer_name].flatten().cpu().numpy()
             importance_j = weight_importance_table[j][layer_name].flatten().cpu().numpy()
-            correlation += (1 + scipy.stats.spearmanr(importance_i, importance_j)[0]) / 2
-        return correlation / len(weight_importance_table[i])
+            corr_val, _ = scipy.stats.spearmanr(importance_i, importance_j)
+            correlation += (1 + corr_val) / 2
+        return i, j, correlation / len(weight_importance_table[i])
 
-    # Use ThreadPoolExecutor for parallel processing
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # 1. 瞬間把任務派發出去
         futures = []
-        for i in tqdm(range(len(weight_importance_table)), desc="Creating dropout correlation table"):
-            for j in range(i+1, len(weight_importance_table)):
-                futures.append((i, j, executor.submit(compute_correlation, i, j)))
+        for i in range(n):
+            for j in range(i+1, n):
+                futures.append(executor.submit(compute_correlation, i, j))
         
-        # Collect results and update correlation table
-        for i, j, future in futures:
-            correlation = future.result()
-            dropout_correlation_table[i, j] = correlation
-            dropout_correlation_table[j, i] = correlation
-    
-    print(f"Dropout correlation table created successfully with shape {dropout_correlation_table.shape}")
-        
+        # 2. 把進度條綁定在「實際運算完成」的地方！
+        with tqdm(total=total_tasks, desc="[真實運算進度] 相關性矩陣") as pbar:
+            for future in as_completed(futures):
+                i, j, corr = future.result()
+                dropout_correlation_table[i, j] = corr
+                dropout_correlation_table[j, i] = corr
+                pbar.update(1)
+                
     return dropout_correlation_table
 
 

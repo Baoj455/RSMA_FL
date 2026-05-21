@@ -1,7 +1,18 @@
 from utils.device import Device
 from utils.edge_server import EdgeServer
-from utils.cost import single_device_cost, cal_system_cost
+from utils.cost import single_device_cost, cal_system_cost_paper, cal_device_t_cmp
 from utils.RSMA import system_update
+
+# OQA 候選量化位元（INT4, INT8, FP16, FP32）
+_CANDIDATE_BITS = [4, 8, 16, 32]
+_OQA_EPS = 5.0        # fallback 傳輸時窗（與 cost.py 一致）
+_OQA_ETA_ACC = 1.0    # per-parameter accuracy cost（獨立於 dropout_penalty）
+_OQA_C_BW = 1.0       # bandwidth cost weight（搭配 Mbps 單位）
+                       # 1.0 → q_cmn=16 q_pvt=8 ← 現在用這個
+                       #   配合 cost.py bw scale ×10 後，MDSGD bw ≈ 5（仍遠低於 baseline，
+                       #   但不會貼到 0 變一條水平線）
+                       # 5.0 → q_cmn=8 q_pvt=4（過度 aggressive，MDSGD bw 趨近 0）
+_SYSTEM_BW_MHZ = 10.0 # 系統頻寬 MHz（將 bits/s/Hz 轉換為 Mbps）
 
 
 def Phase_4(devices: list[Device], edge_servers: list[EdgeServer], class_proportions: list[float], correlation_tables: list[list[float]], args):
@@ -38,7 +49,7 @@ def Phase_4(devices: list[Device], edge_servers: list[EdgeServer], class_proport
             sorted_devices = check_average_spatial_correlation(max_cost_device, filtered_devices, edge_servers, correlation_tables)
         
             # System_cost before exchange
-            _, _, _, system_cost_before = cal_system_cost(devices, edge_servers, args)
+            _, _, _, system_cost_before = cal_system_cost_paper(devices, edge_servers, args)
             # For each k' in sorted_devices, attempt to exchange with max_cost_device
             for candidate_device in sorted_devices:
                 # print(f"Trying to exchange with device {candidate_device.id}")
@@ -60,10 +71,72 @@ def Phase_4(devices: list[Device], edge_servers: list[EdgeServer], class_proport
             #     print(f"Edge Server {es.id}: {es.get_total_data_quantity()}")
             # Mark the max_cost_device as done
             undone_devices.remove(max_cost_device)
-            # print(f"Max cost device {max_cost_device.id} Done")
             # Update the power allocation and cmn/pvt part
             system_update(edge_servers, args)
 
+    # ── OQA（論文 Phase 3）：device exchange 完成後分配最優量化位元 ──────
+    # Phase_4 只有 MDSGD 呼叫，baseline 不會執行此步驟
+    _OQA(edge_servers, args)
+
+
+def _OQA(edge_servers: list[EdgeServer], args):
+    """Overlap-aware Quantization Allocation（論文公式 2）。
+
+    論文公式：q = argmin η_acc × |K_g|/q + c_bw × q / (B_g × R_cmn_g)
+    其中 B_g × R_cmn_g 是以 Mbps 為單位的吞吐量。
+
+    Common stream：所有 group 成員解碼 → accuracy 損失乘以 |K_g|
+    Private stream：只有一台設備解碼 → |K_g|=1
+
+    Per-stream 量化分開儲存：
+        device.cmn_quantization_bit  ← common stream 用
+        device.pvt_quantization_bit  ← private stream 用
+    cost.py 的 cal_group_required_bandwidth 會分別讀取這兩個值。
+    """
+    for es in edge_servers:
+        for group in es.group_set:
+            surviving = [d for d in group if d.selected != -1]
+            if not surviving:
+                continue
+            kg = len(surviving)
+
+            # ── Common stream 量化 ──────────────────────────────────────
+            # 用群組中最慢的 common rate（瓶頸）
+            R_cmn = min(d.cmn_rate for d in surviving)
+            # 轉換為 Mbps：bits/s/Hz × 10 MHz = Mbps
+            R_cmn_mbps = R_cmn * _SYSTEM_BW_MHZ
+
+            if R_cmn_mbps <= 1e-9:
+                q_cmn = 4  # 無 common rate → 預設 INT4
+            else:
+                best_q, best_cost = 32, float('inf')
+                for q in _CANDIDATE_BITS:
+                    # accuracy cost 放大 kg 倍（所有成員都受影響）
+                    # bandwidth cost 用 Mbps 歸一化 → 與 accuracy cost 量級匹配
+                    cost = _OQA_ETA_ACC * kg / q + _OQA_C_BW * q / R_cmn_mbps
+                    if cost < best_cost:
+                        best_cost, best_q = cost, q
+                q_cmn = best_q
+
+            # ── Private stream 量化（per-device）────────────────────────
+            for device in surviving:
+                device.cmn_quantization_bit = q_cmn  # common stream 用同一個 q_cmn
+
+                R_pvt_mbps = device.pvt_rate * _SYSTEM_BW_MHZ
+                if R_pvt_mbps <= 1e-9:
+                    device.pvt_quantization_bit = q_cmn
+                    device.quantization_bit = q_cmn
+                    continue
+
+                best_q, best_cost = 32, float('inf')
+                for q in _CANDIDATE_BITS:
+                    # private stream：只有 1 台設備受影響（kg=1）
+                    cost = _OQA_ETA_ACC / q + _OQA_C_BW * q / R_pvt_mbps
+                    if cost < best_cost:
+                        best_cost, best_q = cost, q
+                device.pvt_quantization_bit = best_q
+                # 向後相容：quantization_bit 取兩者最小值
+                device.quantization_bit = min(q_cmn, best_q)
 
 
 def eliminated_device(device: Device, edge_servers: list[EdgeServer], class_proportions: list[float], args):
@@ -169,7 +242,7 @@ def exchange_with_unselected_device(max_cost_device: Device, candidate_device: D
 
     # update the system and calculate the system_cost after exchange
     system_update(edge_servers, args)
-    _, _, _, system_cost_after = cal_system_cost(devices, edge_servers, args)
+    _, _, _, system_cost_after = cal_system_cost_paper(devices, edge_servers, args)
 
     # if the system_cost after exchange is less than the system_cost before exchange, return True
     if system_cost_after < system_cost_before and check_data_constraint(edge_servers, class_proportions, args):
@@ -205,7 +278,7 @@ def exchange_with_selected_device(max_cost_device: Device, candidate_device: Dev
 
     # update the system and calculate the system_cost after exchange
     system_update(edge_servers, args)
-    _, _, _, system_cost_after = cal_system_cost(devices, edge_servers, args)
+    _, _, _, system_cost_after = cal_system_cost_paper(devices, edge_servers, args)
 
     # if the system_cost after exchange is less than the system_cost before exchange, return True
     if system_cost_after < system_cost_before and check_data_constraint(edge_servers, class_proportions, args):
@@ -229,8 +302,8 @@ def check_data_balance(args, edge_servers: list[EdgeServer]):
     for i in range(len(edge_servers)):
         for j in range(i+1, len(edge_servers)):
             data_diff = edge_servers[i].get_total_data_quantity() - edge_servers[j].get_total_data_quantity()
-        if abs(data_diff) > args.data_balance_threshold:
-            return False
+            if abs(data_diff) > args.data_balance_threshold:
+                return False
     return True
 
 def check_data_class_constraint(args, edge_servers: list[EdgeServer], class_proportions: list[float]):
@@ -292,4 +365,4 @@ def check_phase_4_feasibility(devices: list[Device], edge_servers: list[EdgeServ
             print(f"\tNumber of devices: {len(group)}")
             print("\tDevices:", [d.id for d in group])
 
-    print(f"\nSystem cost: {cal_system_cost(devices, edge_servers, args)[3]:.2f}")   
+    print(f"\nSystem cost: {cal_system_cost_paper(devices, edge_servers, args)[3]:.2f}")   

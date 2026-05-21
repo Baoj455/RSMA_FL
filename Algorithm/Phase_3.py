@@ -39,9 +39,9 @@ def Phase_3(args, edge_servers: list[EdgeServer], devices: list[Device]):
 
                 # Update the undone_devices
                 undone_devices.remove(selected_device)
-            
 
-            
+
+
 
 def DACI(device: Device, edge_server: EdgeServer, group: list[Device], drop_rate: float, args):
     group_size = len(group)
@@ -60,7 +60,7 @@ def DACI(device: Device, edge_server: EdgeServer, group: list[Device], drop_rate
         numerator = cal_number_of_weights(overlap)
         denominator = cal_number_of_weights(device_i.drop_mask)
         cr_sum += np.abs(CR_i - numerator / denominator)
-        
+
 
     common_part_ratio_cost = cr_sum / group_size
 
@@ -70,14 +70,13 @@ def DACI(device: Device, edge_server: EdgeServer, group: list[Device], drop_rate
 
     for device_i in group:
         if device_i != device:
-            dropout_cost += (device_i.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * (1 / (1 - device_i.drop_rate)))
+            dropout_cost += (device_i.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * device_i.drop_rate)
 
-    
+
     # Calculate dropout cost for the target device under the new drop rate
-    dropout_cost += (device.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * (1 / (1 - drop_rate)))
+    dropout_cost += (device.data_quantity / edge_server.get_total_data_quantity()) * (args.dropout_penalty * drop_rate)
     dropout_cost = dropout_cost / group_size
 
-    # print(f"({common_part_ratio_cost + dropout_cost}, {common_part_ratio_cost}, {dropout_cost}) at drop_rate {drop_rate}")
     return common_part_ratio_cost + dropout_cost
 
 def check_phase_3_feasibility(edge_servers: list[EdgeServer]):

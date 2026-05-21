@@ -15,7 +15,7 @@ def args_parser():
     parser.add_argument('--local_ep', type=int, default=1, help="the number of local epochs: E")
     parser.add_argument('--local_bs', type=int, default=128, help="local batch size: B")
     parser.add_argument('--bs', type=int, default=256, help="test batch size")
-    parser.add_argument('--lr', type=float, default=0.001, help="learning rate")
+    parser.add_argument('--lr', type=float, default=0.01, help="learning rate")
     parser.add_argument('--momentum', type=float, default=0, help="SGD momentum (default: 0)")
     parser.add_argument('--split', type=str, default='user', help="train-test split type, user or sample")
     # model arguments
@@ -48,11 +48,12 @@ def args_parser():
     parser.add_argument('--sim', action='store_true', help='simulation mode')
     parser.add_argument('--debug', action='store_true', default=False, help='debug mode')
     parser.add_argument('--HFL_algo', type=str, default='MDSGD', help='HFL algorithm')
+    parser.add_argument('--specific_algo', type=str, default=None, 
+                      help='Run only specific algorithm (MDSGD, SGC+CADD, CDC+CADD, SGC+WRDD, CDC+WRDD)')
     # thresholds
     parser.add_argument('--data_class_threshold', type=float, default=0.05, help='data class constraint')
     parser.add_argument('--data_quantity_threshold', type=int, default=10000, help='minimum data quantity')
     parser.add_argument('--data_balance_threshold', type=int, default=3000, help='maximum data quantity difference')
-    parser.add_argument('--max_group_size', type=int, default=4, help='maximum group size')
     parser.add_argument('--max_drop_rate', type=float, default=0.4, help='maximum dropout rate')
     parser.add_argument('--time_threshold', type=float, default=10, help='time threshold') #range (2~10)
     parser.add_argument('--dropout_penalty', type=float, default=40, help='dropout penalty')

@@ -2,10 +2,8 @@ from utils.device import Device
 from utils.edge_server import EdgeServer
 import numpy as np
 
-
-def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], association_map: list[dict], class_proportions: list[float], correlation_tables: list[np.ndarray]):
+def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], association_map: list[dict], class_proportions: list[float], correlation_tables: list[np.ndarray], social_weights_matrix: np.ndarray):
     # 1. Initialize, mark all devices as unseleted and all edge servers as unsatisfied
-    
     edge_servers_quantity_satisfied = [False] * len(edge_servers)
     edge_servers_class_satisfied = [False] * len(edge_servers)
 
@@ -28,7 +26,7 @@ def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], associa
                 data_class_bias += class_proportions[j]
             elif np.abs(data_class_list[j]/total_data - class_proportions[j]) > args.data_class_threshold:
                 data_class_bias += np.abs(data_class_list[j]/total_data - class_proportions[j])
-                
+
         if data_class_bias >= max_data_class_bias:
             max_data_class_bias = data_class_bias
             selected_edge_server_id = i
@@ -42,18 +40,20 @@ def Phase_1(args, devices: list[Device], edge_servers: list[EdgeServer], associa
                 continue
             if edge_servers[i].get_total_data_quantity() < min_data_quantity:
                 min_data_quantity = edge_servers[i].get_total_data_quantity()
-                selected_edge_server_id = i  
+                selected_edge_server_id = i
 
     # 4. Select device for the edge server, if selected_edge_server_id is not -1
     if selected_edge_server_id != -1:
-        select_device(args, selected_edge_server_id, edge_servers, devices, association_map, edge_servers_quantity_satisfied, edge_servers_class_satisfied, class_proportions, correlation_tables)
+        # 新增傳遞 social_weights_matrix
+        select_device(args, selected_edge_server_id, edge_servers, devices, association_map, edge_servers_quantity_satisfied, edge_servers_class_satisfied, class_proportions, correlation_tables, social_weights_matrix)
     
     # 5. If all edge servers are satisfied, return
     if all(edge_servers_quantity_satisfied) and all(edge_servers_class_satisfied):
         return
 
     # 6. If not, repeat the process
-    Phase_1(args, devices, edge_servers, association_map, class_proportions, correlation_tables)
+    Phase_1(args, devices, edge_servers, association_map, class_proportions, correlation_tables, social_weights_matrix)
+
 
 def select_device(args, 
                   edge_server_id: int, 
@@ -63,7 +63,8 @@ def select_device(args,
                   edge_servers_quantity_satisfied: list[bool],
                   edge_servers_class_satisfied: list[bool],
                   class_proportions: list[float],
-                  correlation_tables: list[np.ndarray]):
+                  correlation_tables: list[np.ndarray],
+                  social_weights_matrix: np.ndarray):
 
     # Get all candidate devices and their DCIs
     min_dci = float('inf')
@@ -76,12 +77,11 @@ def select_device(args,
         if edge_server_id in device.connected_edge_server_ids:
             max_channel_strength = max(max_channel_strength, np.linalg.norm(device.channel_gain[edge_server_id])**2)
             min_channel_strength = min(min_channel_strength, np.linalg.norm(device.channel_gain[edge_server_id])**2)
-
-
     
     for device in devices:
         if device.selected == -1 and edge_server_id in device.connected_edge_server_ids:
-            dci = DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables, max_channel_strength, min_channel_strength)
+            # 傳遞 social_weights_matrix 給 DCI 函數
+            dci = DCI(args, device, edge_servers[edge_server_id], len(class_proportions), class_proportions, correlation_tables, max_channel_strength, min_channel_strength, social_weights_matrix)
             if dci < min_dci:
                 min_dci = dci
                 selected_device = device
@@ -102,20 +102,21 @@ def select_device(args,
     balance_server_id = check_data_balance(args, edge_server_id, edge_servers)
 
     while balance_server_id != -1:
-        select_device(args, balance_server_id, edge_servers, devices, association_map, edge_servers_quantity_satisfied, edge_servers_class_satisfied, class_proportions, correlation_tables)
+        select_device(args, balance_server_id, edge_servers, devices, association_map, edge_servers_quantity_satisfied, edge_servers_class_satisfied, class_proportions, correlation_tables, social_weights_matrix)
         balance_server_id = check_data_balance(args, edge_server_id, edge_servers)
 
     return
+
 
 def DCI(args, device: Device, edge_server: EdgeServer, 
         num_classes: int, 
         class_proportions: list[float], 
         correlation_tables: list[np.ndarray],
         max_channel_strength: float,
-        min_channel_strength: float) -> float:
+        min_channel_strength: float,
+        social_weights_matrix: np.ndarray) -> float:
     
     data_quantity_device = device.data_quantity
-
     data_class_bias = 0
 
     for i in range(num_classes):
@@ -130,7 +131,7 @@ def DCI(args, device: Device, edge_server: EdgeServer,
 
     data_class_bias = data_class_bias / num_classes
 
-
+    # --- 1. 計算平均空間相關性 ---
     if len(edge_server.devices) == 0:
         average_correlation = 0
     else:
@@ -141,15 +142,21 @@ def DCI(args, device: Device, edge_server: EdgeServer,
             average_correlation += correlation_tables[edge_server.id][i.id][device.id]
         average_correlation = average_correlation / len(edge_server.devices)
 
+    # --- 2. 計算正規化通道強度 ---
     normalized_channel_strength = (np.linalg.norm(device.channel_gain[edge_server.id])**2 - min_channel_strength) / (max_channel_strength - min_channel_strength)
 
+    # --- 3. [新增] 計算平均社交權重 (Average Social Weight) ---
+    if len(edge_server.devices) == 0:
+        average_social_weight = 0  # 如果群組裡還沒人，社交影響力為中立
+    else:
+        average_social_weight = 0
+        for d in edge_server.devices:
+            # 查表：候選設備與已入選設備 d 之間的社交關係強度
+            average_social_weight += social_weights_matrix[device.id][d.id]
+        average_social_weight = average_social_weight / len(edge_server.devices)
 
-    # print(f"Data class bias: {data_class_bias}")
-    # print(f"Average correlation: {average_correlation}")
-    # print(f"Normalized channel strength: {normalized_channel_strength}")
-    # print(f"DCI: {data_class_bias * average_correlation * normalized_channel_strength}")
 
-    return data_class_bias * (1 - average_correlation) * (1 - normalized_channel_strength)
+    return data_class_bias * (1 - average_correlation) * (1 - normalized_channel_strength) * (1 - average_social_weight)
 
 def check_data_balance(args, edge_server_id: int, edge_servers: list[EdgeServer]):
     for i in range(len(edge_servers)):

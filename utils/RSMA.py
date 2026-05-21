@@ -69,24 +69,21 @@ def cal_pvt_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     
     # Calculate desired signal power
     received_power = cal_sig_power(device_gain, device.pvt_precoder)
+    if received_power == 0 and device.pvt_pow > 0:
+        received_power = device.pvt_pow * (np.linalg.norm(device_gain) ** 2)
     
     # Calculate intra-cell interference from other devices in same group
     intra_cell_interference = 0
-    for d in edge_server.group_set[device.group_idx]:
-        if d.id != device.id:
-            intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
-    # print(f"Device {device.id} private interference: {intra_cell_interference}")
-    
-    # Calculate inter-cell interference from other edge servers
-    inter_cell_interference = 0
-    interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
-    for e in interference_set:
-        if device.group_idx in e.group_set:
-            for d in e.group_set[device.group_idx]:
-                inter_cell_interference += cal_sig_power(device.channel_gain[e.id], d.pvt_precoder)
-    
+    if 0 <= device.group_idx < len(edge_server.group_set):
+        for d in edge_server.group_set[device.group_idx]:
+            if d.id != device.id:
+                intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
+
+    # 論文：「each group is allocated bandwidth Bg orthogonal to other groups」
+    # 不同 cell/group 使用正交頻段 → inter-cell 干擾為 0，不加入 SINR 計算
+
     # Calculate SINR
-    total_interference = intra_cell_interference + inter_cell_interference + args.noise_power
+    total_interference = intra_cell_interference + args.noise_power
     if total_interference == 0:
         SINR = float('inf')
     else:
@@ -101,22 +98,16 @@ def cal_cmn_rate(device: Device, edge_server: EdgeServer, edge_servers: list[Edg
     # Calculate common signal power
     received_power = cal_sig_power(device_gain, device.cmn_precoder)
     
-    # Calculate interference from private streams
+    # Calculate interference from private streams within same group
     intra_cell_interference = 0
-    for d in edge_server.group_set[device.group_idx]:
-        intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
-    # print(f"Device {device.id} private interference: {intra_cell_interference}")
+    if 0 <= device.group_idx < len(edge_server.group_set):
+        for d in edge_server.group_set[device.group_idx]:
+            intra_cell_interference += cal_sig_power(device_gain, d.pvt_precoder)
 
-    # Calculate inter-cell interference
-    inter_cell_interference = 0
-    interference_set = [e for e in edge_servers if e.id != edge_server.id and e.id in device.connected_edge_server_ids]
-    for e in interference_set:
-        if device.group_idx in e.group_set:
-            for d in e.group_set[device.group_idx]:
-                inter_cell_interference += cal_sig_power(device.channel_gain[e.id], d.pvt_precoder)
-    
+    # 論文：正交頻段 → inter-cell 干擾為 0
+
     # Calculate SINR
-    total_interference = intra_cell_interference + inter_cell_interference + args.noise_power
+    total_interference = intra_cell_interference + args.noise_power
     if total_interference == 0:
         SINR = float('inf')
     else:

@@ -1,0 +1,12 @@
+CIFAR:
+python RSMA_HFL_CIFAR.py --epochs=20 --lr=0.1 --dataset=cifar
+parser.add_argument('--num_cells', type=int, default=3,help="number of cells")
+parser.add_argument('--num_edge_steps', type=int, default=5, help="rounds of edge every per global aggregation")
+parser.add_argument('--epochs', type=int, default=50, help="rounds of training")
+parser.add_argument('--num_users', type=int, default=90, help="number of users: K")
+parser.add_argument('--local_ep', type=int, default=1, help="the number of local epochs: E")
+parser.add_argument('--local_bs', type=int, default=128, help="local batch size: B")
+parser.add_argument('--bs', type=int, default=256, help="test batch size")
+parser.add_argument('--lr', type=float, default=0.01, help="learning rate")
+parser.add_argument('--momentum', type=float, default=0, help="SGD momentum (default: 0)")
+parser.add_argument('--split', type=str, default='user', help="train-test split type, user or sample")
